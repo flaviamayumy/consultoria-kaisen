@@ -53,6 +53,8 @@ export function traduzirErro(e) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Sem conexão com a internet. Verifique e tente de novo.';
   if (/row-level security|permission denied/i.test(msg)) return 'Você não tem permissão para fazer isso.';
   if (/duplicate key.*checkins/i.test(msg)) return 'Você já fez check-in neste dia.';
+  if (/duplicate key.*videos/i.test(msg)) return 'Já existe um vídeo com esse nome na biblioteca.';
+  if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'O vídeo é grande demais (máximo de 50 MB). Grave mais curto ou em qualidade menor.';
   if (/payload too large|exceeded the maximum/i.test(msg)) return 'A foto é grande demais. Tente outra.';
   return msg && msg.length < 140 ? msg : 'Não foi possível concluir. Tente de novo em instantes.';
 }
@@ -196,7 +198,8 @@ function criarDemo() {
       itens.forEach((i, n) => d.treino_itens.push({
         id: novoId(), treino_id: t.id, exercicio: i.exercicio, video_url: i.video_url || '', series: i.series || '',
         repeticoes: i.repeticoes || '', carga: i.carga || '', descanso: i.descanso || '', observacao: i.observacao || '', ordem: n,
-        blocos: Array.isArray(i.blocos) && i.blocos.length ? i.blocos.map((b) => ({ ...b })) : null
+        blocos: Array.isArray(i.blocos) && i.blocos.length ? i.blocos.map((b) => ({ ...b })) : null,
+        alternativos: Array.isArray(i.alternativos) && i.alternativos.length ? i.alternativos.map((x) => ({ ...x })) : null
       }));
       gravar(d);
       return t;
@@ -217,6 +220,32 @@ function criarDemo() {
       const m = new Map();
       d.treino_itens.forEach((i) => { const k = i.exercicio.trim().toLowerCase(); if (!m.has(k) || (i.video_url && !m.get(k).video_url)) m.set(k, { exercicio: i.exercicio, video_url: i.video_url }); });
       return [...m.values()].sort((a, b) => a.exercicio.localeCompare(b.exercicio));
+    },
+
+    async listarVideos() {
+      const d = ler(); exigirTreinadora(d);
+      return (d.videos || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
+    },
+    async salvarVideo(v) {
+      const d = ler(); exigirTreinadora(d);
+      d.videos = d.videos || [];
+      const nome = v.nome.trim();
+      if (d.videos.some((x) => x.id !== v.id && x.nome.trim().toLowerCase() === nome.toLowerCase())) throw new Error('duplicate key value violates unique constraint "videos_nome_key"');
+      if (v.id) Object.assign(d.videos.find((x) => x.id === v.id), { nome, url: v.url });
+      else d.videos.push({ id: novoId(), nome, url: v.url, caminho: null, tamanho: 0, created_at: agora() });
+      gravar(d);
+    },
+    async enviarVideo(nome, arquivo) {
+      const d = ler(); exigirTreinadora(d);
+      d.videos = d.videos || [];
+      if (d.videos.some((x) => x.nome.trim().toLowerCase() === nome.trim().toLowerCase())) throw new Error('duplicate key value violates unique constraint "videos_nome_key"');
+      d.videos.push({ id: novoId(), nome: nome.trim(), url: URL.createObjectURL(arquivo), caminho: 'demo', tamanho: arquivo.size, created_at: agora() });
+      gravar(d);
+    },
+    async excluirVideo(v) {
+      const d = ler(); exigirTreinadora(d);
+      d.videos = (d.videos || []).filter((x) => x.id !== v.id);
+      gravar(d);
     },
 
     async listarCheckins(alunoId) {
@@ -349,7 +378,8 @@ function criarSupabase() {
           treino_id: t.id, exercicio: i.exercicio, video_url: i.video_url || null, series: i.series || null,
           repeticoes: i.repeticoes || null, carga: i.carga || null, descanso: i.descanso || null,
           observacao: i.observacao || null, ordem: n,
-          blocos: Array.isArray(i.blocos) && i.blocos.length ? i.blocos : null
+          blocos: Array.isArray(i.blocos) && i.blocos.length ? i.blocos : null,
+          alternativos: Array.isArray(i.alternativos) && i.alternativos.length ? i.alternativos : null
         }))));
       }
       return t;
@@ -361,6 +391,30 @@ function criarSupabase() {
       const m = new Map();
       (l || []).forEach((i) => { const k = i.exercicio.trim().toLowerCase(); if (!m.has(k) || (i.video_url && !m.get(k).video_url)) m.set(k, i); });
       return [...m.values()].sort((a, b) => a.exercicio.localeCompare(b.exercicio));
+    },
+
+    async listarVideos() {
+      return r(sb.from('videos').select('*').order('nome'));
+    },
+    async salvarVideo(v) {
+      if (v.id) await r(sb.from('videos').update({ nome: v.nome.trim(), url: v.url }).eq('id', v.id));
+      else await r(sb.from('videos').insert({ nome: v.nome.trim(), url: v.url }));
+    },
+    async enviarVideo(nome, arquivo) {
+      const ext = ((arquivo.name || '').match(/\.([a-z0-9]{2,4})$/i) || [, 'mp4'])[1].toLowerCase();
+      const caminho = `${novoId()}.${ext}`;
+      await r(sb.storage.from('videos').upload(caminho, arquivo, { contentType: arquivo.type || 'video/mp4', cacheControl: '31536000' }));
+      const url = sb.storage.from('videos').getPublicUrl(caminho).data.publicUrl;
+      try {
+        await r(sb.from('videos').insert({ nome: nome.trim(), url, caminho, tamanho: arquivo.size }));
+      } catch (e) {
+        await sb.storage.from('videos').remove([caminho]);
+        throw e;
+      }
+    },
+    async excluirVideo(v) {
+      if (v.caminho) await sb.storage.from('videos').remove([v.caminho]);
+      await r(sb.from('videos').delete().eq('id', v.id));
     },
 
     async listarCheckins(alunoId) {

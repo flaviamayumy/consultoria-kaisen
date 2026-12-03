@@ -59,7 +59,12 @@ const ICONES = {
   camera: 'M3 8a2 2 0 012-2h2l2-3h6l2 3h2a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2zM12 17a4 4 0 100-8 4 4 0 000 8',
   fire: 'M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-6 6-6 10-1-1-2-2-2-4-2 2-1 5-1 6 0 4 3 7 7 7z',
   compare: 'M12 3v18M4 6h5v12H4zM15 6h5v12h-5z',
-  menu: 'M4 7h16M4 12h16M4 17h16'
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  mais: 'M5 12h.01M12 12h.01M19 12h.01',
+  troca: 'M7 7h13l-4-4M17 17H4l4 4',
+  video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
+  upload: 'M12 21V9M7 14l5-5 5 5M5 3h14',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5'
 };
 export function icone(nome, tam = 22) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -215,4 +220,71 @@ export function graficoLinha(pontos, unidade = '') {
   add('text', { x: m.e, y: A - 6, class: 'eixo' }, dataBR(pontos[0].data));
   add('text', { x: L - m.d, y: A - 6, 'text-anchor': 'end', class: 'eixo' }, dataBR(pontos[pontos.length - 1].data));
   return svg;
+}
+
+// Vídeo enviado direto para o app (arquivo no Storage) ou outro link direto de vídeo
+export function ehArquivoVideo(url) {
+  if (!url || idYoutube(url)) return false;
+  return (url.startsWith('blob:') || /^https?:\/\//i.test(url)) && (/\/storage\/v1\/object\/public\//.test(url) || /\.(mp4|mov|m4v|webm)(\?|#|$)/i.test(url) || url.startsWith('blob:'));
+}
+export function temVideo(url) { return !!(idYoutube(url) || ehArquivoVideo(url)); }
+
+// Player para qualquer tipo de vídeo do app
+export function videoPlayer(url, { autoplay = false } = {}) {
+  if (idYoutube(url)) return videoYoutube(url);
+  if (!ehArquivoVideo(url)) return null;
+  const v = h('video', { src: url, controls: true, playsinline: true, preload: 'metadata', class: 'video-arquivo' });
+  v.setAttribute('playsinline', '');
+  if (autoplay) { v.autoplay = true; v.muted = false; }
+  return h('div', { class: 'video' }, v);
+}
+
+// Miniatura clicável (YouTube: imagem; arquivo: primeiro quadro)
+export function miniaturaVideo(url, aoAbrir) {
+  const id = idYoutube(url);
+  let imagem;
+  if (id) imagem = h('img', { src: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, alt: '', loading: 'lazy' });
+  else if (ehArquivoVideo(url)) {
+    imagem = h('video', { src: url + (url.includes('#') ? '' : '#t=0.5'), preload: 'metadata', muted: true, playsinline: true, tabindex: -1, 'aria-hidden': 'true' });
+    imagem.setAttribute('playsinline', ''); imagem.muted = true;
+  } else return null;
+  return h('button', { class: 'thumb', type: 'button', 'aria-label': 'Ver vídeo', onclick: aoAbrir }, imagem, h('span', { class: 'thumb-play' }, icone('play', 26)));
+}
+
+// Janela "Substituir exercício" / "Exercício alternativo": busca na biblioteca e nos exercícios já usados.
+// opcoes: [{ exercicio, video_url }] · devolve a opção escolhida ou null
+export function escolherExercicio({ titulo, subtitulo = 'Escolha um exercício ou procure pelo nome', opcoes, inicial = '' }) {
+  return new Promise((ok) => {
+    const anterior = document.activeElement;
+    const fechar = (v) => { fundo.remove(); document.removeEventListener('keydown', tecla); if (anterior && anterior.focus) anterior.focus(); ok(v); };
+    const tecla = (e) => { if (e.key === 'Escape') fechar(null); };
+    const busca = h('input', { type: 'search', value: inicial, placeholder: 'Procurar exercício', 'aria-label': 'Procurar exercício', autocomplete: 'off' });
+    const lista = h('div', { class: 'escolha-lista' });
+    const sem = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const desenhar = () => {
+      const q = sem(busca.value.trim());
+      const palavras = q.split(/\s+/).filter(Boolean);
+      const vis = opcoes.filter((o) => palavras.every((w) => sem(o.exercicio).includes(w))).slice(0, 60);
+      const exato = opcoes.some((o) => sem(o.exercicio) === q);
+      limpar(lista,
+        vis.map((o) => h('button', { type: 'button', class: 'escolha-item', onclick: () => fechar(o) },
+          h('span', { class: 'escolha-nome' }, o.exercicio, o.video_url ? h('span', { class: 'escolha-video', title: 'Tem vídeo' }, icone('video', 14)) : null),
+          h('span', { class: 'escolha-sel' }, 'Selecionar'))),
+        busca.value.trim() && !exato ? h('button', { type: 'button', class: 'escolha-item novo', onclick: () => fechar({ exercicio: busca.value.trim(), video_url: '' }) },
+          h('span', { class: 'escolha-nome' }, `Usar "${busca.value.trim()}"`), h('span', { class: 'escolha-sel' }, 'Selecionar')) : null,
+        !vis.length && !busca.value.trim() ? h('p', { class: 'muted' }, 'Nenhum exercício cadastrado ainda.') : null);
+    };
+    busca.addEventListener('input', desenhar);
+    const fundo = h('div', { class: 'cron-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo,
+      onclick: (e) => { if (e.target === fundo) fechar(null); } },
+      h('div', { class: 'cartao dialogo escolha' },
+        h('div', { class: 'escolha-topo' },
+          h('div', null, h('h2', null, titulo), h('p', { class: 'muted' }, subtitulo)),
+          h('button', { class: 'btn-icone', type: 'button', 'aria-label': 'Fechar', onclick: () => fechar(null) }, '✕')),
+        busca, lista));
+    document.addEventListener('keydown', tecla);
+    document.body.append(fundo);
+    desenhar();
+    busca.focus();
+  });
 }
