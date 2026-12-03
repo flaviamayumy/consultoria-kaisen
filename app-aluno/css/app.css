@@ -458,3 +458,64 @@ figure { margin: 0; }
   .botoes-serie .btn:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 420px) { .linha-texto { grid-template-columns: 20px minmax(0, 1fr) 30px; } }
+
+/* Menu da treinadora (Alunos / Vídeos) */
+.abas.abas-2 { grid-template-columns: repeat(2, 1fr); }
+
+/* Biblioteca de vídeos */
+.oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.chips.modo-video { grid-template-columns: 1fr 1fr; }
+.chips.modo-video .chip { cursor: pointer; }
+.painel-modo { display: flex; flex-direction: column; gap: 10px; }
+.video-preview:empty { display: none; }
+.video video.video-arquivo, .video-arquivo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.video-preview .video { aspect-ratio: 9 / 16; height: min(420px, 60vh); width: auto; max-width: 100%; margin: 0 auto; }
+.lista-videos .video { aspect-ratio: 9 / 16; }
+.video-preview .video video { position: absolute; inset: 0; }
+.espaco-uso { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: rgba(10, 10, 10, .55); }
+.espaco-texto { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; color: var(--muted); }
+.espaco-texto b { color: var(--text); font-weight: 600; }
+.barra { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.barra span { display: block; height: 100%; background: var(--red); border-radius: 999px; }
+.cabecalho-lista { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.lista-videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.video-cartao { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.video-cartao .item-video .thumb { aspect-ratio: 16 / 10; }
+.video-cartao .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .9; pointer-events: none; }
+.item-video .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .9; pointer-events: none; }
+.video-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.video-info strong { font-size: 1rem; overflow-wrap: anywhere; }
+.video-acoes { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
+@media (max-width: 520px) { .lista-videos { grid-template-columns: 1fr 1fr; gap: 10px; } .video-cartao { padding: 10px; } .video-info strong { font-size: .92rem; } }
+
+/* Menu ⋯ do exercício */
+.item-acoes { display: flex; align-items: center; gap: 2px; }
+.menu-mais { position: relative; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 250px; display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: #1b1a1a; border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); }
+.menu-pop[hidden] { display: none; }
+.menu-pop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+.menu-opc { text-align: left; background: none; border: 0; color: var(--text); font: inherit; font-size: .98rem; padding: 12px 14px; border-radius: 8px; cursor: pointer; }
+.menu-opc:hover, .menu-opc:focus-visible { background: rgba(255, 255, 255, .06); }
+.menu-opc.perigo { color: #ff5a63; }
+
+/* Janela de escolha de exercício */
+.dialogo.escolha { max-width: 480px; width: calc(100vw - 24px); max-height: min(640px, 88vh); display: flex; flex-direction: column; gap: 12px; }
+.escolha-topo { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.escolha-topo h2 { margin: 0 0 4px; }
+.escolha-topo p { margin: 0; font-size: .92rem; }
+.escolha-lista { overflow-y: auto; display: flex; flex-direction: column; margin: 0 -6px; }
+.escolha-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 8px; background: none; border: 0; border-bottom: 1px solid var(--line-soft); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.escolha-item:hover, .escolha-item:focus-visible { background: rgba(255, 255, 255, .04); }
+.escolha-item.novo .escolha-nome { font-style: italic; color: var(--muted); }
+.escolha-nome { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.escolha-video { color: var(--red); display: inline-flex; }
+.escolha-sel { color: var(--red); font-size: .9rem; font-weight: 600; white-space: nowrap; }
+
+/* Exercícios alternativos */
+.alternativos { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(255, 255, 255, .02); }
+.alt-titulo { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.alt-item { display: flex; align-items: center; gap: 8px; }
+.alt-nome { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.btn-texto { background: none; border: 0; color: var(--red); font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; padding: 6px; white-space: nowrap; }
+.alt-trocar { width: 100%; background: rgba(255, 255, 255, .04); border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.alt-trocar:hover { border-color: var(--red); }
