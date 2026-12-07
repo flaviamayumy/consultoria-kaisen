@@ -69,8 +69,9 @@ function criarDemo() {
 
   function semente() {
     const tId = 'demo-treinadora', aId = 'demo-aluno', a2 = 'demo-aluno-2';
-    const tA = { id: novoId(), aluno_id: aId, nome: 'Treino A – Inferiores', observacoes: 'Aquecer 5 min na bike antes.', ordem: 0, arquivado: false, created_at: agora(), updated_at: agora() };
-    const tB = { id: novoId(), aluno_id: aId, nome: 'Treino B – Superiores', observacoes: '', ordem: 1, arquivado: false, created_at: agora(), updated_at: agora() };
+    const rot = { id: novoId(), aluno_id: aId, nome: 'Adaptação', inicio: hojeISO(), fim: null, objetivo: 'Hipertrofia', nivel: 'Iniciante', arquivada: false, excluida_em: null, created_at: agora() };
+    const tA = { id: novoId(), rotina_id: rot.id, aluno_id: aId, nome: 'Treino A – Inferiores', observacoes: 'Aquecer 5 min na bike antes.', ordem: 0, arquivado: false, created_at: agora(), updated_at: agora() };
+    const tB = { id: novoId(), rotina_id: rot.id, aluno_id: aId, nome: 'Treino B – Superiores', observacoes: '', ordem: 1, arquivado: false, created_at: agora(), updated_at: agora() };
     const item = (treino, ordem, exercicio, series, repeticoes, carga, descanso, observacao = '', video_url = '') =>
       ({ id: novoId(), treino_id: treino.id, exercicio, video_url, series, repeticoes, carga, descanso, observacao, ordem });
     const hoje = new Date();
@@ -84,6 +85,7 @@ function criarDemo() {
         { id: a2, email: 'rafa@demo.com', nome: '', nome_social: null, pronomes: null, papel: 'aluno', created_at: agora() }
       ],
       anamneses: [],
+      rotinas: [rot],
       treinos: [tA, tB],
       treino_itens: [
         item(tA, 0, 'Agachamento livre', '4', '10-12', '20 kg', '90', 'Desça até a coxa ficar paralela ao chão'),
@@ -124,7 +126,7 @@ function criarDemo() {
   const eu = (d) => d.profiles.find((p) => p.id === d.sessao);
   const exigirTreinadora = (d) => { if (!eu(d) || eu(d).papel !== 'treinadora') throw new Error('Apenas a treinadora pode fazer isso.'); };
   const podeVer = (d, alunoId) => eu(d) && (eu(d).papel === 'treinadora' || eu(d).id === alunoId);
-  const montar = (d, t) => ordenarItens({ ...t, itens: d.treino_itens.filter((i) => i.treino_id === t.id) });
+  const montar = (d, t) => ordenarItens({ ...t, itens: d.treino_itens.filter((i) => i.treino_id === t.id), rotina: (d.rotinas || []).find((r) => r.id === t.rotina_id) || null });
 
   return {
     modo: 'demo',
@@ -190,7 +192,7 @@ function criarDemo() {
       let t = treino.id && d.treinos.find((x) => x.id === treino.id);
       if (t) Object.assign(t, { nome: treino.nome, observacoes: treino.observacoes, updated_at: agora() });
       else {
-        t = { id: novoId(), aluno_id: treino.aluno_id, nome: treino.nome, observacoes: treino.observacoes,
+        t = { id: novoId(), rotina_id: treino.rotina_id || null, aluno_id: treino.aluno_id, nome: treino.nome, observacoes: treino.observacoes,
           ordem: d.treinos.filter((x) => x.aluno_id === treino.aluno_id).length, arquivado: false, created_at: agora(), updated_at: agora() };
         d.treinos.push(t);
       }
@@ -222,6 +224,59 @@ function criarDemo() {
       return [...m.values()].sort((a, b) => a.exercicio.localeCompare(b.exercicio));
     },
 
+    async listarAerobicos(alunoId) {
+      const d = ler(); d.aerobicos = d.aerobicos || [];
+      if (!podeVer(d, alunoId)) return [];
+      return d.aerobicos.filter((a) => a.aluno_id === alunoId).sort((a, b) => a.ordem - b.ordem || a.created_at.localeCompare(b.created_at));
+    },
+    async salvarAerobico(a) {
+      const d = ler(); exigirTreinadora(d); d.aerobicos = d.aerobicos || [];
+      const campos = { modalidade: a.modalidade, duracao: a.duracao || null, intensidade: a.intensidade || null, frequencia: a.frequencia || null,
+        momento: a.momento || null, observacao: a.observacao || null, ativo: a.ativo !== false };
+      const x = a.id && d.aerobicos.find((y) => y.id === a.id);
+      if (x) Object.assign(x, campos);
+      else d.aerobicos.push({ id: novoId(), aluno_id: a.aluno_id, ...campos, ordem: d.aerobicos.filter((y) => y.aluno_id === a.aluno_id).length, created_at: agora() });
+      gravar(d);
+    },
+    async excluirAerobico(id) {
+      const d = ler(); exigirTreinadora(d);
+      d.aerobicos = (d.aerobicos || []).filter((a) => a.id !== id); gravar(d);
+    },
+    async moverTreino(id, rotinaId) {
+      const d = ler(); exigirTreinadora(d);
+      const t = d.treinos.find((x) => x.id === id); if (t) t.rotina_id = rotinaId; gravar(d);
+    },
+    async listarRotinas(alunoId) {
+      const d = ler(); d.rotinas = d.rotinas || [];
+      if (!podeVer(d, alunoId)) return [];
+      return d.rotinas.filter((r) => r.aluno_id === alunoId).map((r) => ({ ...r, qtd: d.treinos.filter((t) => t.rotina_id === r.id).length }))
+        .sort((a, b) => (b.inicio || '').localeCompare(a.inicio || '') || b.created_at.localeCompare(a.created_at));
+    },
+    async obterRotina(id) {
+      const d = ler(); const r = (d.rotinas || []).find((x) => x.id === id);
+      return r && podeVer(d, r.aluno_id) ? { ...r } : null;
+    },
+    async salvarRotina(rot) {
+      const d = ler(); exigirTreinadora(d); d.rotinas = d.rotinas || [];
+      const campos = { nome: rot.nome, inicio: rot.inicio || null, fim: rot.fim || null, objetivo: rot.objetivo || null, nivel: rot.nivel || null };
+      let r = rot.id && d.rotinas.find((x) => x.id === rot.id);
+      if (r) Object.assign(r, campos);
+      else { r = { id: novoId(), aluno_id: rot.aluno_id, ...campos, arquivada: false, excluida_em: null, created_at: agora() }; d.rotinas.push(r); }
+      gravar(d); return { ...r };
+    },
+    async marcarRotina(id, campos) {
+      const d = ler(); exigirTreinadora(d);
+      const r = (d.rotinas || []).find((x) => x.id === id); if (r) Object.assign(r, campos); gravar(d);
+    },
+    async apagarRotina(id) {
+      const d = ler(); exigirTreinadora(d);
+      const ids = d.treinos.filter((t) => t.rotina_id === id).map((t) => t.id);
+      d.treinos = d.treinos.filter((t) => t.rotina_id !== id);
+      d.treino_itens = d.treino_itens.filter((i) => !ids.includes(i.treino_id));
+      d.checkins.forEach((c) => { if (ids.includes(c.treino_id)) c.treino_id = null; });
+      d.rotinas = d.rotinas.filter((r) => r.id !== id);
+      gravar(d);
+    },
     async listarVideos() {
       const d = ler(); exigirTreinadora(d);
       return (d.videos || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
@@ -309,7 +364,7 @@ function criarSupabase() {
     if (error) throw error;
     return data;
   };
-  const SELECT_TREINO = '*, itens:treino_itens(*)';
+  const SELECT_TREINO = '*, itens:treino_itens(*), rotina:rotinas(id, nome, inicio, fim, arquivada, excluida_em)';
 
   return {
     modo: 'supabase',
@@ -369,7 +424,7 @@ function criarSupabase() {
           .eq('id', treino.id).select().single());
       } else {
         const { count } = await sb.from('treinos').select('id', { count: 'exact', head: true }).eq('aluno_id', treino.aluno_id);
-        t = await r(sb.from('treinos').insert({ aluno_id: treino.aluno_id, nome: treino.nome, observacoes: treino.observacoes, ordem: count || 0 })
+        t = await r(sb.from('treinos').insert({ aluno_id: treino.aluno_id, rotina_id: treino.rotina_id || null, nome: treino.nome, observacoes: treino.observacoes, ordem: count || 0 })
           .select().single());
       }
       await r(sb.from('treino_itens').delete().eq('treino_id', t.id));
@@ -393,6 +448,35 @@ function criarSupabase() {
       return [...m.values()].sort((a, b) => a.exercicio.localeCompare(b.exercicio));
     },
 
+    async listarAerobicos(alunoId) {
+      return r(sb.from('aerobicos').select('*').eq('aluno_id', alunoId).order('ordem').order('created_at'));
+    },
+    async salvarAerobico(a) {
+      const campos = { modalidade: a.modalidade, duracao: a.duracao || null, intensidade: a.intensidade || null, frequencia: a.frequencia || null,
+        momento: a.momento || null, observacao: a.observacao || null, ativo: a.ativo !== false };
+      if (a.id) await r(sb.from('aerobicos').update(campos).eq('id', a.id));
+      else {
+        const { count } = await sb.from('aerobicos').select('id', { count: 'exact', head: true }).eq('aluno_id', a.aluno_id);
+        await r(sb.from('aerobicos').insert({ aluno_id: a.aluno_id, ...campos, ordem: count || 0 }));
+      }
+    },
+    async excluirAerobico(id) { await r(sb.from('aerobicos').delete().eq('id', id)); },
+    async moverTreino(id, rotinaId) { await r(sb.from('treinos').update({ rotina_id: rotinaId }).eq('id', id)); },
+    async listarRotinas(alunoId) {
+      const l = await r(sb.from('rotinas').select('*, treinos(count)').eq('aluno_id', alunoId)
+        .order('inicio', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }));
+      return (l || []).map((x) => ({ ...x, qtd: (x.treinos && x.treinos[0] && x.treinos[0].count) || 0 }));
+    },
+    async obterRotina(id) {
+      return r(sb.from('rotinas').select('*').eq('id', id).maybeSingle());
+    },
+    async salvarRotina(rot) {
+      const campos = { nome: rot.nome, inicio: rot.inicio || null, fim: rot.fim || null, objetivo: rot.objetivo || null, nivel: rot.nivel || null };
+      if (rot.id) return r(sb.from('rotinas').update(campos).eq('id', rot.id).select().single());
+      return r(sb.from('rotinas').insert({ aluno_id: rot.aluno_id, ...campos }).select().single());
+    },
+    async marcarRotina(id, campos) { await r(sb.from('rotinas').update(campos).eq('id', id)); },
+    async apagarRotina(id) { await r(sb.from('rotinas').delete().eq('id', id)); },
     async listarVideos() {
       return r(sb.from('videos').select('*').order('nome'));
     },
@@ -460,4 +544,24 @@ export const dados = MODO_DEMO ? criarDemo() : criarSupabase();
 export function blocosDe(it) {
   if (Array.isArray(it.blocos) && it.blocos.length) return it.blocos;
   return [{ tipo: '', series: it.series || '', repeticoes: it.repeticoes || '', carga: it.carga || '', descanso: it.descanso || '' }];
+}
+
+// Copia uma rotina inteira (com treinos e exercícios) para o mesmo aluno ou para outro.
+export async function duplicarRotina(api, rotinaId, destino) {
+  const origem = await api.obterRotina(rotinaId);
+  const treinos = (await api.listarTreinos(origem.aluno_id)).filter((t) => t.rotina_id === rotinaId);
+  const nova = await api.salvarRotina({ aluno_id: destino.aluno_id, nome: destino.nome, inicio: destino.inicio, fim: destino.fim,
+    objetivo: destino.objetivo ?? origem.objetivo, nivel: destino.nivel ?? origem.nivel });
+  for (const t of treinos) {
+    await api.salvarTreino({ aluno_id: destino.aluno_id, rotina_id: nova.id, nome: t.nome, observacoes: t.observacoes },
+      t.itens.map(({ id, treino_id, ...i }) => i));
+  }
+  return nova;
+}
+
+// O treino está valendo para o aluno agora? (não arquivado e rotina atual)
+export function treinoAtual(t) {
+  if (t.arquivado) return false;
+  const r = t.rotina;
+  return !r || (!r.arquivada && !r.excluida_em);
 }

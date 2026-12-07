@@ -61,6 +61,8 @@ const ICONES = {
   compare: 'M12 3v18M4 6h5v12H4zM15 6h5v12h-5z',
   menu: 'M4 7h16M4 12h16M4 17h16',
   mais: 'M5 12h.01M12 12h.01M19 12h.01',
+  pontos: 'M12 5h.01M12 12h.01M12 19h.01',
+  corrida: 'M13 4a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM6 22l3-7 3 2v6M9 15l1-5 4 2 3-1M10 10l-3 1-2 4',
   troca: 'M7 7h13l-4-4M17 17H4l4 4',
   video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   upload: 'M12 21V9M7 14l5-5 5 5M5 3h14',
@@ -287,4 +289,45 @@ export function escolherExercicio({ titulo, subtitulo = 'Escolha um exercício o
     desenhar();
     busca.focus();
   });
+}
+
+// Janela com formulário. validar() devolve uma mensagem de erro ou nada; salvar() pode ser async.
+export function formulario({ titulo, corpo, textoOk = 'Salvar', validar, salvar }) {
+  return new Promise((ok) => {
+    const anterior = document.activeElement;
+    const fechar = (v) => { fundo.remove(); document.removeEventListener('keydown', tecla); if (anterior && anterior.focus) anterior.focus(); ok(v); };
+    const tecla = (e) => { if (e.key === 'Escape') fechar(null); };
+    const botao = h('button', { class: 'btn', type: 'submit' }, textoOk);
+    const form = h('form', { class: 'cartao dialogo form-dialogo', onsubmit: async (e) => {
+      e.preventDefault();
+      const erro = validar && validar();
+      if (erro) return aviso(erro, 'erro');
+      const r = await acao(botao, async () => { const x = salvar ? await salvar() : true; return x ?? true; });
+      if (r !== undefined) fechar(r);
+    } },
+    h('div', { class: 'escolha-topo' }, h('h2', null, titulo),
+      h('button', { class: 'btn-icone', type: 'button', 'aria-label': 'Fechar', onclick: () => fechar(null) }, '✕')),
+    corpo,
+    h('div', { class: 'linha-botoes fim' }, h('button', { class: 'btn secundario', type: 'button', onclick: () => fechar(null) }, 'Cancelar'), botao));
+    const fundo = h('div', { class: 'cron-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo,
+      onclick: (e) => { if (e.target === fundo) fechar(null); } }, form);
+    document.addEventListener('keydown', tecla);
+    document.body.append(fundo);
+    const primeiro = form.querySelector('input, select, textarea'); if (primeiro) primeiro.focus();
+  });
+}
+
+// Menu ⋮ simples: opcoes = [[rótulo, fn, perigo?] | 'sep']
+export function menuPontos(opcoes, rotulo = 'Mais opções') {
+  const caixa = h('div', { class: 'menu-mais' });
+  const pop = h('div', { class: 'menu-pop', role: 'menu', hidden: true });
+  const fora = (e) => { if (!caixa.contains(e.target)) fechar(); };
+  const fechar = () => { pop.hidden = true; document.removeEventListener('pointerdown', fora); };
+  limpar(pop, opcoes.filter(Boolean).map((o) => o === 'sep' ? h('hr') :
+    h('button', { type: 'button', role: 'menuitem', class: 'menu-opc' + (o[2] ? ' perigo' : ''), onclick: (e) => { e.stopPropagation(); fechar(); o[1](); } }, o[0])));
+  caixa.append(h('button', { class: 'btn-icone', type: 'button', 'aria-label': rotulo, 'aria-haspopup': 'menu', onclick: (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (pop.hidden) { pop.hidden = false; setTimeout(() => document.addEventListener('pointerdown', fora)); } else fechar();
+  } }, icone('pontos', 22)), pop);
+  return caixa;
 }

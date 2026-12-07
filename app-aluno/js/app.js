@@ -1,8 +1,8 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe } from './dados.js';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
-  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio
+  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos
 } from './ui.js';
 
 const CFG = window.APP_CONFIG || {};
@@ -230,7 +230,7 @@ async function render() {
   const meu = ++renderAtual;
   let partes = (location.hash.slice(1) || '/').split('?')[0].split('/').filter(Boolean);
   if ((partes[0] || '').includes('access_token=') || (partes[0] || '').includes('error=')) partes = [];
-  const [r0, r1, r2, r3] = partes;
+  const [r0, r1, r2, r3, r4] = partes;
   try {
     if (r0 === 'nova-senha') return telaNovaSenha();
     if (!eu) {
@@ -248,8 +248,9 @@ async function render() {
     }
 
     if (eu.papel === 'treinadora') {
-      if (r0 === 'aluno' && r2 === 'treino') return telaEditorTreino(r1, r3);
-      if (r0 === 'aluno' && r1) return telaAlunoDaTreinadora(r1, r2 || 'treinos');
+      if (r0 === 'aluno' && r2 === 'treino') return telaEditorTreino(r1, r3, r4);
+      if (r0 === 'aluno' && r2 === 'rotina' && r3) return telaRotina(r1, r3);
+      if (r0 === 'aluno' && r1) return telaAlunoDaTreinadora(r1, r2 || 'treinos', r3);
       if (r0 === 'videos') return telaVideos();
       return telaAlunos();
     }
@@ -271,9 +272,9 @@ function primeiroNome(p) {
   return n.includes('@') ? '' : n.split(' ')[0];
 }
 
-async function abrirAba(el, aba, aluno, souTreinadora) {
+async function abrirAba(el, aba, aluno, souTreinadora, sub) {
   girando(el);
-  if (aba === 'treinos') return abaTreinos(el, aluno, souTreinadora);
+  if (aba === 'treinos') return abaTreinos(el, aluno, souTreinadora, sub);
   if (aba === 'checkin') return abaCheckin(el, aluno, souTreinadora);
   if (aba === 'fotos') return abaFotos(el, aluno, souTreinadora);
   if (aba === 'anamnese') return abaAnamnese(el, aluno, souTreinadora);
@@ -319,7 +320,7 @@ async function telaAlunos() {
   desenhar();
 }
 
-async function telaAlunoDaTreinadora(id, aba) {
+async function telaAlunoDaTreinadora(id, aba, sub) {
   const main = pagina({ titulo: 'Aluno', voltar: '#/alunos' });
   girando(main);
   const aluno = await dados.perfil(id);
@@ -359,71 +360,316 @@ async function telaAlunoDaTreinadora(id, aba) {
     h('div', { class: 'chips', role: 'tablist' }, ABAS.map(([v, r]) =>
       h('a', { class: 'chip' + (aba === v ? ' ativo' : ''), href: `#/aluno/${id}/${v}`, role: 'tab', 'aria-selected': aba === v ? 'true' : 'false' }, r))),
     corpo);
-  await abrirAba(corpo, aba, aluno, true);
+  await abrirAba(corpo, aba, aluno, true, sub);
 }
 
 // ---------------------------------------------------------------------
 // ABA TREINOS
 // ---------------------------------------------------------------------
-async function abaTreinos(el, aluno, souT) {
+async function abaTreinos(el, aluno, souT, sub) {
   const [treinos, anamnese] = await Promise.all([dados.listarTreinos(aluno.id), souT ? null : dados.obterAnamnese(aluno.id)]);
-  const ativos = treinos.filter((t) => !t.arquivado);
   if (!souT) {
+    const ativos = treinos.filter(treinoAtual);
+    // agrupa por rotina (só aparece a(s) rotina(s) atual(is))
+    const grupos = [];
+    ativos.forEach((t) => {
+      const chave = t.rotina ? t.rotina.id : '-';
+      let g = grupos.find((x) => x.chave === chave);
+      if (!g) grupos.push(g = { chave, rotina: t.rotina, treinos: [] });
+      g.treinos.push(t);
+    });
+    const aero = h('div', { class: 'aero-aluno' });
     limpar(el,
       !anamnese ? h('a', { class: 'cartao alerta-cartao', href: '#/anamnese' }, icone('clipboard'),
         h('span', null, h('strong', null, 'Preencha sua anamnese'), h('small', null, 'Leva poucos minutos e é essencial para o seu treino.'))) : null,
-      ativos.length ? ativos.map((t) => h('a', { class: 'cartao treino-aluno', href: `#/treino/${t.id}` },
-        h('div', null, h('strong', null, t.nome), h('small', null, `${t.itens.length} exercício(s)`)),
-        h('span', { class: 'play', 'aria-hidden': 'true' }, icone('play', 20))))
-        : vazio('Sua treinadora ainda está montando seus treinos. Eles aparecem aqui assim que ficarem prontos.'));
+      ativos.length ? grupos.map((g) => [
+        g.rotina ? h('div', { class: 'rotina-aluno' }, h('strong', null, g.rotina.nome),
+          g.rotina.inicio || g.rotina.fim ? h('small', null, icone('calendar', 14), ' ', periodoRotina(g.rotina)) : null) : null,
+        g.treinos.map((t) => h('a', { class: 'cartao treino-aluno', href: `#/treino/${t.id}` },
+          h('div', null, h('strong', null, t.nome), h('small', null, `${t.itens.length} exercício(s)`)),
+          h('span', { class: 'play', 'aria-hidden': 'true' }, icone('play', 20))))])
+        : vazio('Sua treinadora ainda está montando seus treinos. Eles aparecem aqui assim que ficarem prontos.'),
+      aero);
+    painelAerobico(aero, aluno, false);
     return;
   }
 
-  const alunos = await dados.listarAlunos();
-  const arquivados = treinos.filter((t) => t.arquivado);
-  const cartao = (t) => {
-    const painelCopia = h('div', { class: 'copiar-treino', hidden: true });
-    const destino = h('select', { 'aria-label': 'Copiar para qual aluno' },
-      alunos.map((a) => h('option', { value: a.id, selected: a.id === aluno.id }, nomeExibicao(a) + (a.id === aluno.id ? ' (este aluno)' : ''))));
-    limpar(painelCopia, h('label', null, 'Copiar para:'), destino,
-      h('button', { class: 'btn pequeno', type: 'button', onclick: (e) => acao(e.currentTarget, async () => {
-        const mesmo = destino.value === aluno.id;
-        await dados.salvarTreino({ aluno_id: destino.value, nome: t.nome + (mesmo ? ' (cópia)' : ''), observacoes: t.observacoes }, t.itens);
-        aviso('Treino copiado!');
-        if (mesmo) abrirAba(el, 'treinos', aluno, true); else painelCopia.hidden = true;
-      }) }, 'Copiar'));
-    return h('div', { class: 'cartao treino' + (t.arquivado ? ' arquivado' : '') },
-      h('div', { class: 'treino-topo' },
-        h('div', null, h('strong', null, t.nome), h('small', null, `${t.itens.length} exercício(s)`)),
-        h('a', { class: 'btn pequeno', href: `#/aluno/${aluno.id}/treino/${t.id}` }, icone('edit', 16), ' Editar')),
-      t.itens.length ? h('ol', { class: 'mini-lista' }, t.itens.map((i) =>
-        h('li', null, i.exercicio, h('span', { class: 'muted' }, ' ' + resumoSeries(i))))) : null,
-      h('div', { class: 'linha-botoes fim' },
-        h('button', { class: 'btn texto', type: 'button', onclick: () => { painelCopia.hidden = !painelCopia.hidden; } }, 'Copiar'),
-        h('button', { class: 'btn texto', type: 'button', onclick: (e) => acao(e.currentTarget, async () => {
-          await dados.arquivarTreino(t.id, !t.arquivado);
-          abrirAba(el, 'treinos', aluno, true);
-        }) }, t.arquivado ? 'Reativar' : 'Arquivar'),
-        h('button', { class: 'btn texto perigo', type: 'button', onclick: async (e) => {
-          const b = e.currentTarget;
-          if (!(await confirmar(`Excluir "${t.nome}"? Os check-ins do aluno continuam salvos.`, 'Excluir'))) return;
-          acao(b, async () => { await dados.excluirTreino(t.id); aviso('Treino excluído.'); abrirAba(el, 'treinos', aluno, true); });
-        } }, 'Excluir')),
-      painelCopia);
+  // ---------- treinadora: rotinas (periodização) e aeróbico ----------
+  const base = `#/aluno/${aluno.id}/treinos`;
+  const modo = sub || 'atuais';
+  const seletor = h('div', { class: 'seg', role: 'tablist' },
+    h('a', { class: 'seg-op' + (modo !== 'aerobico' ? ' ativo' : ''), href: base, role: 'tab', 'aria-selected': modo !== 'aerobico' }, 'Rotinas de treino'),
+    h('a', { class: 'seg-op' + (modo === 'aerobico' ? ' ativo' : ''), href: base + '/aerobico', role: 'tab', 'aria-selected': modo === 'aerobico' }, 'Aeróbico'));
+  if (modo === 'aerobico') {
+    const caixa = h('div', { class: 'cartao bloco-rotinas' });
+    limpar(el, seletor, caixa);
+    return painelAerobico(caixa, aluno, true);
+  }
+  const rotinas = await dados.listarRotinas(aluno.id);
+  const recarregar = () => abrirAba(el, 'treinos', aluno, true, sub);
+  const simples = async (fn, msg) => { try { await fn(); aviso(msg); recarregar(); } catch (e) { aviso(traduzirErro(e), 'erro'); } };
+  const atuais = rotinas.filter((r) => !r.arquivada && !r.excluida_em);
+  const arquivadas = rotinas.filter((r) => r.arquivada && !r.excluida_em);
+  const excluidas = rotinas.filter((r) => r.excluida_em);
+
+  const cartaoRotina = (r) => {
+    const abrir = `#/aluno/${aluno.id}/rotina/${r.id}`;
+    const ops = r.excluida_em ? [
+      ['Restaurar', () => simples(() => dados.marcarRotina(r.id, { excluida_em: null }), 'Rotina restaurada.')],
+      'sep',
+      ['Apagar de vez', async () => {
+        if (!(await confirmar(`Apagar "${r.nome}" para sempre, com todos os treinos dela? Não dá para desfazer.`, 'Apagar de vez'))) return;
+        simples(() => dados.apagarRotina(r.id), 'Rotina apagada.');
+      }, true]
+    ] : [
+      ['Abrir', () => { location.hash = abrir; }],
+      ['Editar dados da rotina', async () => { if (await dialogoRotina(aluno, r)) recarregar(); }],
+      ['Duplicar', async () => { const n = await dialogoDuplicar(aluno, r); if (n && n.aluno_id === aluno.id) location.hash = `#/aluno/${aluno.id}/rotina/${n.id}`; else recarregar(); }],
+      [r.arquivada ? 'Reativar (voltar para atuais)' : 'Arquivar', () => simples(() => dados.marcarRotina(r.id, { arquivada: !r.arquivada }),
+        r.arquivada ? 'Rotina reativada. O aluno volta a ver esses treinos.' : 'Rotina arquivada. O aluno não vê mais esses treinos.')],
+      'sep',
+      ['Excluir', async () => {
+        if (!(await confirmar(`Excluir "${r.nome}"? Ela vai para "Excluídas" e pode ser restaurada depois.`, 'Excluir'))) return;
+        simples(() => dados.marcarRotina(r.id, { excluida_em: new Date().toISOString() }), 'Rotina excluída.');
+      }, true]
+    ];
+    return h('div', { class: 'rotina-cartao' + (r.arquivada || r.excluida_em ? ' antiga' : '') },
+      h('a', { class: 'rotina-link', href: abrir },
+        h('span', { class: 'rotina-icone', 'aria-hidden': 'true' }, icone('dumbbell', 28)),
+        h('span', { class: 'rotina-info' },
+          h('strong', null, r.nome),
+          h('span', { class: 'rotina-datas' }, icone('calendar', 15), ' ', periodoRotina(r)),
+          h('small', null, [[r.objetivo, r.nivel].filter(Boolean).join(' | '), `${r.qtd} treino${r.qtd === 1 ? '' : 's'}`].filter(Boolean).join(' · ')))),
+      menuPontos(ops, `Opções da rotina ${r.nome}`));
   };
+
+  if (modo === 'arquivadas' || modo === 'excluidas') {
+    const lista = modo === 'arquivadas' ? arquivadas : excluidas;
+    limpar(el, seletor, h('div', { class: 'cartao bloco-rotinas' },
+      h('div', { class: 'rotinas-topo' },
+        h('a', { class: 'btn texto', href: base }, icone('back', 16), ' Voltar'),
+        h('h2', null, modo === 'arquivadas' ? 'Rotinas arquivadas' : 'Rotinas excluídas')),
+      modo === 'excluidas' && lista.length ? h('p', { class: 'muted' }, 'Rotinas excluídas podem ser restauradas. Para sumir de vez, use "Apagar de vez" no menu ⋮.') : null,
+      lista.length ? lista.map(cartaoRotina) : vazio(modo === 'arquivadas' ? 'Nenhuma rotina arquivada ainda.' : 'Nenhuma rotina excluída.')));
+    return;
+  }
+
+  const soltos = treinos.filter((t) => !t.rotina_id);
+  limpar(el, seletor, h('div', { class: 'cartao bloco-rotinas' },
+    h('button', { class: 'criar-rotina', type: 'button', onclick: async () => {
+      const r = await dialogoRotina(aluno, null);
+      if (r) location.hash = `#/aluno/${aluno.id}/rotina/${r.id}`;
+    } }, icone('plus', 20), ' Criar rotina'),
+    h('div', { class: 'linha-dupla' },
+      h('a', { class: 'btn-claro', href: base + '/arquivadas' }, 'Arquivadas', arquivadas.length ? h('span', { class: 'conta' }, arquivadas.length) : null),
+      h('a', { class: 'btn-claro', href: base + '/excluidas' }, 'Excluídas', excluidas.length ? h('span', { class: 'conta' }, excluidas.length) : null)),
+    atuais.length ? atuais.map(cartaoRotina) : vazio('Nenhuma rotina atual. Crie a primeira, por exemplo "Adaptação".'),
+    soltos.length ? h('div', { class: 'soltos' },
+      h('p', null, h('strong', null, `${soltos.length} treino(s) sem rotina`), h('br'), h('small', { class: 'muted' }, soltos.map((t) => t.nome).join(', '))),
+      h('button', { class: 'btn pequeno secundario', type: 'button', onclick: async () => {
+        const r = await dialogoRotina(aluno, { nome: 'Rotina atual' }, true);
+        if (!r) return;
+        for (const t of soltos) await dados.moverTreino(t.id, r.id);
+        aviso('Treinos organizados na rotina!'); recarregar();
+      } }, 'Colocar numa rotina')) : null));
+}
+
+function periodoRotina(r) {
+  if (!r.inicio && !r.fim) return 'Sem datas';
+  return `${r.inicio ? dataBR(r.inicio) : '…'} – ${r.fim ? dataBR(r.fim) : '…'}`;
+}
+
+const OBJETIVOS = ['Adaptação', 'Hipertrofia', 'Emagrecimento', 'Força', 'Condicionamento', 'Resistência', 'Saúde e qualidade de vida', 'Performance'];
+const NIVEIS = ['Iniciante', 'Intermediário', 'Avançado'];
+
+function camposRotina(r = {}) {
+  const nome = h('input', { value: r.nome || '', required: true, placeholder: 'ex.: Adaptação · Mesociclo I · Troca 1' });
+  const inicio = h('input', { type: 'date', value: r.inicio || '' });
+  const fim = h('input', { type: 'date', value: r.fim || '' });
+  const objetivo = h('input', { value: r.objetivo || '', list: 'lista-objetivos', placeholder: 'ex.: Hipertrofia' });
+  const nivel = h('select', null, h('option', { value: '' }, '—'), NIVEIS.map((n) => h('option', { value: n, selected: r.nivel === n }, n)));
+  const corpo = h('div', { class: 'form' },
+    h('datalist', { id: 'lista-objetivos' }, OBJETIVOS.map((o) => h('option', { value: o }))),
+    campo('Nome da rotina', nome),
+    h('div', { class: 'grade-campos' }, campo('Início', inicio), campo('Fim', fim)),
+    h('div', { class: 'grade-campos' }, campo('Objetivo', objetivo), campo('Nível', nivel)));
+  const valores = () => ({ nome: nome.value.trim(), inicio: inicio.value || null, fim: fim.value || null, objetivo: objetivo.value.trim() || null, nivel: nivel.value || null });
+  const validar = () => {
+    if (!nome.value.trim()) return 'Dê um nome para a rotina.';
+    if (inicio.value && fim.value && fim.value < inicio.value) return 'A data de fim está antes do início.';
+    return null;
+  };
+  return { corpo, valores, validar };
+}
+
+// Criar / editar rotina. Devolve a rotina salva ou null.
+async function dialogoRotina(aluno, r, sempreNova = false) {
+  const editar = r && r.id && !sempreNova;
+  const f = camposRotina(r || { inicio: hojeISO() });
+  return formulario({
+    titulo: editar ? 'Editar rotina' : 'Criar rotina', corpo: f.corpo, textoOk: editar ? 'Salvar' : 'Criar rotina', validar: f.validar,
+    salvar: async () => {
+      const salvo = await dados.salvarRotina({ ...(editar ? { id: r.id } : {}), aluno_id: aluno.id, ...f.valores() });
+      aviso(editar ? 'Rotina atualizada!' : 'Rotina criada!');
+      return salvo;
+    }
+  });
+}
+
+function diaSeguinte(iso) {
+  if (!iso) return hojeISO();
+  const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return hojeISO(d);
+}
+
+// Duplicar rotina (para o mesmo aluno ou para outro). A cópia não leva nenhuma referência à original.
+async function dialogoDuplicar(aluno, r) {
+  const alunos = await dados.listarAlunos();
+  const destino = h('select', null, alunos.map((a) => h('option', { value: a.id, selected: a.id === aluno.id }, nomeExibicao(a) + (a.id === aluno.id ? ' (este aluno)' : ''))));
+  const f = camposRotina({ ...r, inicio: diaSeguinte(r.fim), fim: '' });
+  const arquivar = h('input', { type: 'checkbox', checked: !r.arquivada });
+  const linhaArq = h('label', { class: 'check-linha' }, arquivar, h('span', null, `Arquivar "${r.nome}" depois de copiar (o aluno passa a ver só a nova)`));
+  const dica = h('small', { class: 'muted' }, 'Para outro aluno, a cópia chega como uma rotina normal dele. Nada indica de onde veio.');
+  const atualizar = () => { linhaArq.hidden = destino.value !== aluno.id || r.arquivada; dica.hidden = destino.value === aluno.id; };
+  destino.addEventListener('change', atualizar); atualizar();
+  return formulario({
+    titulo: 'Duplicar rotina', textoOk: 'Duplicar',
+    corpo: h('div', { class: 'form' }, campo('Copiar para', destino), dica, f.corpo, linhaArq),
+    validar: f.validar,
+    salvar: async () => {
+      const nova = await duplicarRotina(dados, r.id, { aluno_id: destino.value, ...f.valores() });
+      if (destino.value === aluno.id && arquivar.checked && !r.arquivada) await dados.marcarRotina(r.id, { arquivada: true });
+      const outro = alunos.find((a) => a.id === destino.value);
+      aviso(destino.value === aluno.id ? 'Rotina duplicada! Agora é só ajustar os treinos.' : `Rotina copiada para ${nomeExibicao(outro)}.`);
+      return nova;
+    }
+  });
+}
+
+// Página de uma rotina: os treinos dela
+async function telaRotina(alunoId, rotinaId) {
+  const main = pagina({ titulo: 'Rotina', voltar: `#/aluno/${alunoId}/treinos` });
+  girando(main);
+  const [aluno, rot, todos] = await Promise.all([dados.perfil(alunoId), dados.obterRotina(rotinaId), dados.listarTreinos(alunoId)]);
+  if (!aluno || !rot) return limpar(main, vazio('Rotina não encontrada.'));
+  app.querySelector('.titulo-topo').textContent = nomeExibicao(aluno);
+  const treinos = todos.filter((t) => t.rotina_id === rotinaId);
+  const recarregar = () => telaRotina(alunoId, rotinaId);
+  const status = rot.excluida_em ? 'Excluída' : rot.arquivada ? 'Arquivada' : 'Atual';
+
+  const cab = h('div', { class: 'cartao rotina-cab' },
+    h('div', { class: 'rotina-cab-topo' },
+      h('span', { class: 'rotina-icone', 'aria-hidden': 'true' }, icone('dumbbell', 28)),
+      h('div', { class: 'rotina-info' },
+        h('span', { class: 'selo ' + status.toLowerCase() }, status),
+        h('h2', null, rot.nome),
+        h('span', { class: 'rotina-datas' }, icone('calendar', 15), ' ', periodoRotina(rot)),
+        [rot.objetivo, rot.nivel].some(Boolean) ? h('small', null, [rot.objetivo, rot.nivel].filter(Boolean).join(' | ')) : null),
+      menuPontos([
+        ['Editar dados da rotina', async () => { if (await dialogoRotina(aluno, rot)) recarregar(); }],
+        ['Duplicar', async () => { const n = await dialogoDuplicar(aluno, { ...rot, qtd: treinos.length }); if (n && n.aluno_id === alunoId) location.hash = `#/aluno/${alunoId}/rotina/${n.id}`; else if (n) recarregar(); }],
+        rot.excluida_em ? null : [rot.arquivada ? 'Reativar (voltar para atuais)' : 'Arquivar', async () => {
+          await dados.marcarRotina(rot.id, { arquivada: !rot.arquivada });
+          aviso(rot.arquivada ? 'Rotina reativada.' : 'Rotina arquivada.'); recarregar();
+        }]
+      ], 'Opções da rotina')),
+    rot.excluida_em || rot.arquivada ? h('p', { class: 'muted aviso-rotina' }, 'O aluno não vê os treinos desta rotina.') : null);
+
+  const cartaoTreino = (t) => h('div', { class: 'cartao treino' },
+    h('div', { class: 'treino-topo' },
+      h('div', null, h('strong', null, t.nome), h('small', null, `${t.itens.length} exercício(s)`)),
+      h('a', { class: 'btn pequeno', href: `#/aluno/${alunoId}/treino/${t.id}` }, icone('edit', 16), ' Editar')),
+    t.itens.length ? h('ol', { class: 'mini-lista' }, t.itens.map((i) =>
+      h('li', null, i.exercicio, h('span', { class: 'muted' }, ' ' + resumoSeries(i))))) : null,
+    h('div', { class: 'linha-botoes fim' },
+      h('button', { class: 'btn texto', type: 'button', onclick: (e) => acao(e.currentTarget, async () => {
+        await dados.salvarTreino({ aluno_id: alunoId, rotina_id: rotinaId, nome: t.nome + ' (cópia)', observacoes: t.observacoes }, t.itens.map(({ id, treino_id, ...i }) => i));
+        aviso('Treino duplicado!'); recarregar();
+      }) }, 'Duplicar'),
+      h('button', { class: 'btn texto perigo', type: 'button', onclick: async (e) => {
+        const b = e.currentTarget;
+        if (!(await confirmar(`Excluir "${t.nome}"? Os check-ins do aluno continuam salvos.`, 'Excluir'))) return;
+        acao(b, async () => { await dados.excluirTreino(t.id); aviso('Treino excluído.'); recarregar(); });
+      } }, 'Excluir')));
+
+  limpar(main, cab,
+    h('a', { class: 'btn largo', href: `#/aluno/${alunoId}/treino/novo/${rotinaId}` }, icone('plus', 18), ' Novo treino'),
+    treinos.length ? treinos.map(cartaoTreino) : vazio('Esta rotina ainda não tem treinos. Crie o Treino A!'));
+}
+
+// ---------------------------------------------------------------------
+// AERÓBICO
+// ---------------------------------------------------------------------
+const MODALIDADES = ['Esteira (caminhada)', 'Esteira (corrida)', 'Esteira inclinada', 'Bicicleta ergométrica', 'Elíptico', 'Escada', 'Remo', 'Caminhada ao ar livre',
+  'Corrida ao ar livre', 'Natação', 'HIIT', 'Pular corda', 'Spinning'];
+const MOMENTOS = ['Após o treino', 'Antes do treino', 'Em jejum', 'Em dias sem musculação', 'Em qualquer horário'];
+
+async function painelAerobico(el, aluno, souT) {
+  const lista = await dados.listarAerobicos(aluno.id);
+  const vis = souT ? lista : lista.filter((a) => a.ativo);
+  const recarregar = () => painelAerobico(el, aluno, souT);
+  const cartao = (a) => h('div', { class: 'aero-cartao' + (a.ativo ? '' : ' pausado') },
+    h('div', { class: 'aero-topo' },
+      h('span', { class: 'rotina-icone pequeno', 'aria-hidden': 'true' }, icone('corrida', 22)),
+      h('div', { class: 'aero-nome' }, h('strong', null, a.modalidade), !a.ativo ? h('span', { class: 'selo arquivada' }, 'Pausado') : null),
+      souT ? menuPontos([
+        ['Editar', async () => { if (await dialogoAerobico(aluno, a)) recarregar(); }],
+        [a.ativo ? 'Pausar (aluno deixa de ver)' : 'Reativar', async () => { await dados.salvarAerobico({ ...a, ativo: !a.ativo }); recarregar(); }],
+        'sep',
+        ['Excluir', async () => { if (!(await confirmar(`Excluir o aeróbico "${a.modalidade}"?`, 'Excluir'))) return; await dados.excluirAerobico(a.id); aviso('Aeróbico excluído.'); recarregar(); }, true]
+      ], `Opções do aeróbico ${a.modalidade}`) : null),
+    h('div', { class: 'aero-dados' },
+      a.duracao ? h('span', null, icone('timer', 14), ' ', a.duracao) : null,
+      a.intensidade ? h('span', null, icone('fire', 14), ' ', a.intensidade) : null,
+      a.frequencia ? h('span', null, icone('calendar', 14), ' ', a.frequencia) : null,
+      a.momento ? h('span', null, icone('check', 14), ' ', a.momento) : null),
+    a.observacao ? h('p', { class: 'obs' }, a.observacao) : null);
+  if (!souT) {
+    if (!vis.length) return limpar(el);
+    return limpar(el, h('h2', { class: 'secao-titulo' }, icone('corrida', 18), ' Aeróbico'), vis.map(cartao));
+  }
   limpar(el,
-    h('a', { class: 'btn largo', href: `#/aluno/${aluno.id}/treino/novo` }, icone('plus', 18), ' Novo treino'),
-    ativos.length ? ativos.map(cartao) : vazio('Nenhum treino ativo. Crie o primeiro!'),
-    arquivados.length ? h('details', { class: 'arquivados' }, h('summary', null, `Treinos arquivados (${arquivados.length})`), arquivados.map(cartao)) : null);
+    h('button', { class: 'criar-rotina', type: 'button', onclick: async () => { if (await dialogoAerobico(aluno, null)) recarregar(); } }, icone('plus', 20), ' Adicionar aeróbico'),
+    vis.length ? vis.map(cartao) : vazio('Nenhum aeróbico prescrito ainda.'));
+}
+
+async function dialogoAerobico(aluno, a) {
+  const x = a || {};
+  const modalidade = h('input', { value: x.modalidade || '', list: 'lista-modalidades', required: true, placeholder: 'ex.: Esteira inclinada' });
+  const duracao = h('input', { value: x.duracao || '', placeholder: 'ex.: 30 min' });
+  const intensidade = h('input', { value: x.intensidade || '', placeholder: 'ex.: Zona 2 · 6 km/h · inclinação 8%' });
+  const frequencia = h('input', { value: x.frequencia || '', placeholder: 'ex.: 3x por semana' });
+  const momento = h('input', { value: x.momento || '', list: 'lista-momentos', placeholder: 'ex.: Após o treino' });
+  const obs = h('textarea', { rows: 2, placeholder: 'Orientações (opcional)' }, x.observacao || '');
+  return formulario({
+    titulo: a ? 'Editar aeróbico' : 'Adicionar aeróbico', textoOk: 'Salvar',
+    corpo: h('div', { class: 'form' },
+      h('datalist', { id: 'lista-modalidades' }, MODALIDADES.map((m) => h('option', { value: m }))),
+      h('datalist', { id: 'lista-momentos' }, MOMENTOS.map((m) => h('option', { value: m }))),
+      campo('Modalidade', modalidade),
+      h('div', { class: 'grade-campos' }, campo('Duração', duracao), campo('Frequência', frequencia)),
+      campo('Intensidade', intensidade),
+      campo('Quando fazer', momento),
+      campo('Observações', obs)),
+    validar: () => (!modalidade.value.trim() ? 'Escolha a modalidade.' : null),
+    salvar: async () => {
+      await dados.salvarAerobico({ ...(a ? { id: a.id, ativo: a.ativo } : {}), aluno_id: aluno.id, modalidade: modalidade.value.trim(), duracao: duracao.value.trim(),
+        intensidade: intensidade.value.trim(), frequencia: frequencia.value.trim(), momento: momento.value.trim(), observacao: obs.value.trim() });
+      aviso('Aeróbico salvo!');
+      return true;
+    }
+  });
 }
 
 // Editor de treino (treinadora)
-async function telaEditorTreino(alunoId, treinoId) {
+async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
   const novo = !treinoId || treinoId === 'novo';
-  const main = pagina({ titulo: novo ? 'Novo treino' : 'Editar treino', voltar: `#/aluno/${alunoId}/treinos` });
+  const main = pagina({ titulo: novo ? 'Novo treino' : 'Editar treino', voltar: rotinaNova ? `#/aluno/${alunoId}/rotina/${rotinaNova}` : `#/aluno/${alunoId}/treinos` });
   girando(main);
   const [treino, usados, biblioteca] = await Promise.all([novo ? null : dados.obterTreino(treinoId), dados.exerciciosConhecidos(), dados.listarVideos().catch(() => [])]);
   if (!novo && !treino) return limpar(main, vazio('Treino não encontrado.'));
+  const rotinaId = treino ? treino.rotina_id : (rotinaNova || null);
+  const voltarPara = rotinaId ? `#/aluno/${alunoId}/rotina/${rotinaId}` : `#/aluno/${alunoId}/treinos`;
+  const voltarEl = app.querySelector('a[aria-label="Voltar"]'); if (voltarEl) voltarEl.setAttribute('href', voltarPara);
   // a biblioteca de vídeos tem prioridade sobre exercícios já usados em outros treinos
   const porNome = new Map();
   usados.forEach((c) => porNome.set(c.exercicio.trim().toLowerCase(), { exercicio: c.exercicio, video_url: c.video_url }));
@@ -612,7 +858,7 @@ async function telaEditorTreino(alunoId, treinoId) {
     const linkRuim = validos.find((i) => i.video_url && !temVideo(i.video_url));
     if (linkRuim) return aviso(`O link de vídeo de "${linkRuim.exercicio}" não é válido. Use um link do YouTube ou um vídeo da sua biblioteca.`, 'erro');
     acao(salvar, async () => {
-      await dados.salvarTreino({ id: treino ? treino.id : null, aluno_id: alunoId, nome: nome.value.trim(), observacoes: obs.value.trim() },
+      await dados.salvarTreino({ id: treino ? treino.id : null, aluno_id: alunoId, rotina_id: rotinaId, nome: nome.value.trim(), observacoes: obs.value.trim() },
         validos.map((i) => {
           const blocos = i.blocos.map((b) => (typeof b.nota === 'string' ? { nota: b.nota.trim() } : { tipo: (b.tipo || '').trim(), series: (b.series || '').trim(), repeticoes: (b.repeticoes || '').trim(),
             carga: (b.carga || '').trim(), descanso: (b.descanso || '').trim() })).filter((b) => b.nota || b.tipo || b.series || b.repeticoes || b.carga || b.descanso);
@@ -624,7 +870,7 @@ async function telaEditorTreino(alunoId, treinoId) {
             series: p.series || '', repeticoes: p.repeticoes || '', carga: p.carga || '', descanso: p.descanso || '' };
         }));
       aviso('Treino salvo!');
-      location.hash = `#/aluno/${alunoId}/treinos`;
+      location.hash = voltarPara;
     });
   } },
     h('div', { class: 'cartao form' }, campo('Nome do treino', nome), campo('Observações', obs)),
@@ -746,7 +992,7 @@ function inicioDaSemana(d) {
 }
 
 async function abaCheckin(el, aluno, souT) {
-  const [checkins, treinos] = await Promise.all([dados.listarCheckins(aluno.id), souT ? [] : dados.listarTreinos(aluno.id)]);
+  const [checkins, treinos] = await Promise.all([dados.listarCheckins(aluno.id), souT ? [] : dados.listarTreinos(aluno.id).then((l) => l.filter(treinoAtual))]);
   const hoje = hojeISO();
   const porDia = new Map(checkins.map((c) => [c.dia, c]));
   const semana = inicioDaSemana(hoje);
