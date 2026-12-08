@@ -265,12 +265,13 @@ export function escolherExercicio({ titulo, subtitulo = 'Escolha um exercício o
     const sem = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const desenhar = () => {
       const q = sem(busca.value.trim());
-      const palavras = q.split(/\s+/).filter(Boolean);
-      const vis = opcoes.filter((o) => palavras.every((w) => sem(o.exercicio).includes(w))).slice(0, 60);
+      const vis = filtrar(opcoes.map((o) => ({ ...o, nome: o.exercicio, busca: o.busca || '' })), busca.value, 60);
       const exato = opcoes.some((o) => sem(o.exercicio) === q);
       limpar(lista,
         vis.map((o) => h('button', { type: 'button', class: 'escolha-item', onclick: () => fechar(o) },
-          h('span', { class: 'escolha-nome' }, o.exercicio, o.video_url ? h('span', { class: 'escolha-video', title: 'Tem vídeo' }, icone('video', 14)) : null),
+          h('span', { class: 'escolha-txt' },
+            h('span', { class: 'escolha-nome' }, o.exercicio, o.video_url ? h('span', { class: 'escolha-video', title: 'Tem vídeo' }, icone('video', 14)) : null),
+            o.detalhe ? h('small', { class: 'muted' }, o.detalhe) : null),
           h('span', { class: 'escolha-sel' }, 'Selecionar'))),
         busca.value.trim() && !exato ? h('button', { type: 'button', class: 'escolha-item novo', onclick: () => fechar({ exercicio: busca.value.trim(), video_url: '' }) },
           h('span', { class: 'escolha-nome' }, `Usar "${busca.value.trim()}"`), h('span', { class: 'escolha-sel' }, 'Selecionar')) : null,
@@ -329,5 +330,62 @@ export function menuPontos(opcoes, rotulo = 'Mais opções') {
     e.preventDefault(); e.stopPropagation();
     if (pop.hidden) { pop.hidden = false; setTimeout(() => document.addEventListener('pointerdown', fora)); } else fechar();
   } }, icone('pontos', 22)), pop);
+  return caixa;
+}
+
+// ---------------------------------------------------------------------
+// Busca sem acento em vários campos (nome, grupos, marcações…)
+// ---------------------------------------------------------------------
+export const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// itens: [{ nome, busca }] · devolve ordenado por relevância
+export function filtrar(itens, q, limite = 30) {
+  const termo = semAcento(q).trim();
+  if (!termo) return itens.slice(0, limite);
+  const palavras = termo.split(/\s+/);
+  return itens.map((o) => {
+    const n = semAcento(o.nome), b = n + ' ' + semAcento(o.busca);
+    if (!palavras.every((w) => b.includes(w))) return null;
+    const nota = n.startsWith(termo) ? 0 : n.includes(termo) ? 1 : palavras.every((w) => n.includes(w)) ? 2 : 3;
+    return { o, nota };
+  }).filter(Boolean).sort((a, b) => a.nota - b.nota || a.o.nome.localeCompare(b.o.nome)).slice(0, limite).map((x) => x.o);
+}
+
+// Autocomplete: lista que abre embaixo do campo enquanto digita.
+// opcoes() devolve [{ nome, busca, ... }]; desenhar(o) devolve o conteúdo de cada linha; escolher(o) é chamado ao selecionar.
+export function autocompletar(input, { opcoes, desenhar, escolher, vazio = null }) {
+  const caixa = h('div', { class: 'auto' });
+  const lista = h('div', { class: 'auto-lista', role: 'listbox', hidden: true });
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  let vis = [], ativo = -1;
+  const fechar = () => { lista.hidden = true; input.setAttribute('aria-expanded', 'false'); ativo = -1; };
+  const marcar = (i) => {
+    ativo = i;
+    [...lista.children].forEach((el, k) => el.classList.toggle('ativo', k === i));
+    if (lista.children[i]) lista.children[i].scrollIntoView({ block: 'nearest' });
+  };
+  const abrir = () => {
+    vis = filtrar(opcoes(), input.value, 40);
+    if (!input.value.trim() && !vis.length) return fechar();
+    limpar(lista, vis.length ? vis.map((o, k) => h('div', { class: 'auto-item', role: 'option',
+      onpointerdown: (e) => { e.preventDefault(); fechar(); escolher(o); },
+      onmouseenter: () => marcar(k) }, desenhar(o))) : (vazio ? h('div', { class: 'auto-vazio' }, vazio(input.value)) : null));
+    if (!lista.children.length) return fechar();
+    lista.hidden = false; input.setAttribute('aria-expanded', 'true'); ativo = -1;
+  };
+  input.addEventListener('input', abrir);
+  input.addEventListener('focus', () => { if (input.value.trim()) abrir(); });
+  input.addEventListener('blur', () => setTimeout(fechar, 120));
+  input.addEventListener('keydown', (e) => {
+    if (lista.hidden) { if (e.key === 'ArrowDown') { abrir(); e.preventDefault(); } return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); marcar(Math.min(ativo + 1, vis.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(Math.max(ativo - 1, 0)); }
+    else if (e.key === 'Enter' && ativo >= 0 && vis[ativo]) { e.preventDefault(); const o = vis[ativo]; fechar(); escolher(o); }
+    else if (e.key === 'Escape') { fechar(); }
+  });
+  if (input.parentNode) input.replaceWith(caixa);
+  caixa.append(input, lista);
   return caixa;
 }

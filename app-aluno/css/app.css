@@ -575,3 +575,44 @@ figure { margin: 0; }
   .rotina-info strong { font-size: .98rem; }
   .seg-op { font-size: .85rem; }
 }
+
+/* ===== Base de exercícios ===== */
+.campo .rotulo { font-family: var(--cond); font-size: .76rem; text-transform: uppercase; letter-spacing: .13em; color: var(--muted); }
+.filtro-grupos { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.filtro-grupos .chip { flex: none; cursor: pointer; }
+.lista-exercicios { display: flex; flex-direction: column; gap: 10px; }
+.ex-cartao { display: flex; align-items: center; gap: 14px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: rgba(10, 10, 10, .55); color: inherit; text-decoration: none; }
+.ex-cartao:hover { border-color: var(--red); }
+.ex-thumb { flex: none; width: 92px; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: #000; display: grid; place-items: center; color: var(--red); pointer-events: none; }
+.ex-thumb.sem { background: rgba(212, 32, 44, .1); border: 1px solid rgba(212, 32, 44, .3); }
+.ex-thumb .thumb { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+.ex-thumb .thumb-play { width: 30px; height: 30px; }
+.ex-thumb .thumb-play svg { width: 14px; height: 14px; }
+.ex-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ex-info strong { font-size: 1rem; overflow-wrap: anywhere; }
+.ex-info small { color: var(--muted); }
+.ex-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .76rem; background: rgba(212, 32, 44, .16); color: #ffd7da; border: 1px solid rgba(212, 32, 44, .35); }
+.tag.removivel button { background: none; border: 0; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; padding: 0 0 0 2px; }
+.chips-multi { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips-multi .chip { cursor: pointer; }
+.chip.pequeno { font-size: .78rem; padding: 4px 10px; }
+.sugestoes { margin-top: 6px; }
+.tags-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .35); }
+.tags-editor input { flex: 1; min-width: 140px; border: 0; background: transparent; padding: 6px; }
+.tags-editor input:focus { outline: none; }
+.chips.modo-video.tres { grid-template-columns: repeat(3, 1fr); }
+.pequeno-texto { margin: -4px 0 0; font-size: .9rem; }
+
+/* Autocomplete do exercício */
+.auto { position: relative; }
+.auto-lista { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50; max-height: 320px; overflow-y: auto; border-radius: 12px; background: #1b1a1a; border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); padding: 4px; }
+.auto-lista[hidden] { display: none; }
+.auto-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.auto-item.ativo, .auto-item:hover { background: rgba(212, 32, 44, .16); }
+.auto-nome { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.auto-det { font-size: .82rem; color: var(--muted); }
+.auto-vazio { padding: 10px 12px; font-size: .9rem; color: var(--muted); }
+.auto-vazio a { color: var(--red); }
+.escolha-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+a.criar-rotina { text-decoration: none; }

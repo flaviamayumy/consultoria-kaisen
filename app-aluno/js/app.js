@@ -2,7 +2,7 @@
 import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
-  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos
+  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar
 } from './ui.js';
 
 const CFG = window.APP_CONFIG || {};
@@ -210,8 +210,9 @@ function navAluno() {
 }
 
 function navTreinadora() {
-  const atual = (location.hash.slice(2).split('/')[0]) || 'alunos';
-  const itens = [['alunos', 'Alunos', 'users'], ['videos', 'Vídeos', 'video']];
+  let atual = (location.hash.slice(2).split('/')[0]) || 'alunos';
+  if (atual === 'exercicio' || atual === 'videos') atual = 'exercicios';
+  const itens = [['alunos', 'Alunos', 'users'], ['exercicios', 'Exercícios', 'dumbbell']];
   return h('nav', { class: 'abas abas-2', 'aria-label': 'Menu' },
     itens.map(([rota, rotulo, ic]) => h('a', {
       href: '#/' + rota, class: 'aba' + (atual === rota ? ' ativa' : ''), 'aria-current': atual === rota ? 'page' : false
@@ -251,7 +252,8 @@ async function render() {
       if (r0 === 'aluno' && r2 === 'treino') return telaEditorTreino(r1, r3, r4);
       if (r0 === 'aluno' && r2 === 'rotina' && r3) return telaRotina(r1, r3);
       if (r0 === 'aluno' && r1) return telaAlunoDaTreinadora(r1, r2 || 'treinos', r3);
-      if (r0 === 'videos') return telaVideos();
+      if (r0 === 'exercicios' || r0 === 'videos') return telaExercicios();
+      if (r0 === 'exercicio' && r1) return telaExercicio(r1);
       return telaAlunos();
     }
 
@@ -665,7 +667,7 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
   const novo = !treinoId || treinoId === 'novo';
   const main = pagina({ titulo: novo ? 'Novo treino' : 'Editar treino', voltar: rotinaNova ? `#/aluno/${alunoId}/rotina/${rotinaNova}` : `#/aluno/${alunoId}/treinos` });
   girando(main);
-  const [treino, usados, biblioteca] = await Promise.all([novo ? null : dados.obterTreino(treinoId), dados.exerciciosConhecidos(), dados.listarVideos().catch(() => [])]);
+  const [treino, usados, base] = await Promise.all([novo ? null : dados.obterTreino(treinoId), dados.exerciciosConhecidos(), dados.listarExercicios().catch(() => [])]);
   if (!novo && !treino) return limpar(main, vazio('Treino não encontrado.'));
   const rotinaId = treino ? treino.rotina_id : (rotinaNova || null);
   const voltarPara = rotinaId ? `#/aluno/${alunoId}/rotina/${rotinaId}` : `#/aluno/${alunoId}/treinos`;
@@ -673,9 +675,24 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
   // a biblioteca de vídeos tem prioridade sobre exercícios já usados em outros treinos
   const porNome = new Map();
   usados.forEach((c) => porNome.set(c.exercicio.trim().toLowerCase(), { exercicio: c.exercicio, video_url: c.video_url }));
-  biblioteca.forEach((v) => porNome.set(v.nome.trim().toLowerCase(), { exercicio: v.nome, video_url: v.url, daBiblioteca: true }));
+  base.forEach((x) => porNome.set(x.nome.trim().toLowerCase(), { exercicio: x.nome, video_url: x.video_url || '', base: x }));
   const conhecidos = [...porNome.values()].sort((a, b) => a.exercicio.localeCompare(b.exercicio));
-  const lista = h('datalist', { id: 'exercicios-conhecidos' }, conhecidos.map((c) => h('option', { value: c.exercicio, label: c.daBiblioteca ? '🎬 vídeo' : '' })));
+  // opções do autocomplete: primeiro a sua base, depois nomes já usados em treinos
+  const opcoesAuto = () => conhecidos.map((c) => ({ nome: c.exercicio, c,
+    busca: c.base ? [...(c.base.grupos || []), c.base.equipamento, ...(c.base.marcacoes || [])].filter(Boolean).join(' ') : '' }));
+  const linhaAuto = (o) => [
+    h('span', { class: 'auto-nome' }, o.nome, o.c.video_url ? h('span', { class: 'escolha-video', title: 'Tem vídeo' }, icone('video', 14)) : null),
+    o.c.base ? h('span', { class: 'auto-det' }, [(o.c.base.grupos || []).join(', '), o.c.base.equipamento].filter(Boolean).join(' · ') || 'Da sua base')
+      : h('span', { class: 'auto-det' }, 'Usado em treinos (fora da base)')];
+  // aplica um exercício da base no item do treino: nome, vídeo, instruções e séries padrão
+  const ehPadrao = (it) => it.blocos.length === 1 && !it.blocos[0].nota && it.blocos[0].series === '3' && it.blocos[0].repeticoes === '10-12' && !it.blocos[0].carga;
+  const aplicar = (it, c, { manterSeries = false } = {}) => {
+    it.exercicio = c.exercicio; it.video_url = c.video_url || ''; it.videoAuto = true;
+    const b = c.base;
+    if (b && b.instrucoes && !(it.observacao || '').trim()) it.observacao = b.instrucoes;
+    if (!manterSeries && b && b.serie_padrao && ehPadrao(it)) it.blocos = [{ tipo: '', carga: '', ...b.serie_padrao }];
+  };
+  const lista = null;
 
   const nome = h('input', { value: treino ? treino.nome : '', required: true, placeholder: 'ex.: Treino A – Inferiores' });
   const obs = h('textarea', { rows: 2, placeholder: 'Orientações gerais (aquecimento, intensidade…)' }, treino ? (treino.observacoes || '') : '');
@@ -688,7 +705,9 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
     ['Aquecimento', 'Reconhecimento', 'Força', 'Válida', 'Hipertrofia', 'Drop-set', 'Rest-pause', 'Back-off', 'Falha', 'Isometria'].map((t) => h('option', { value: t })));
   if (!itens.length) itens.push(vazioItem());
 
-  const opcoesExercicio = () => conhecidos.map((c) => ({ exercicio: c.exercicio, video_url: c.video_url || '' }));
+  const opcoesExercicio = () => conhecidos.map((c) => ({ exercicio: c.exercicio, video_url: c.video_url || '', c,
+    detalhe: c.base ? [(c.base.grupos || []).join(', '), c.base.equipamento].filter(Boolean).join(' · ') : '',
+    busca: c.base ? [...(c.base.grupos || []), c.base.equipamento, ...(c.base.marcacoes || [])].filter(Boolean).join(' ') : '' }));
 
   // Menu ⋯ de cada exercício (como no MFit)
   const menuItem = (it, n) => {
@@ -701,7 +720,9 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
       opc('Trocar exercício', async () => {
         const e = await escolherExercicio({ titulo: 'Substituir exercício', opcoes: opcoesExercicio(), inicial: '' });
         if (!e) return;
-        it.exercicio = e.exercicio; it.video_url = e.video_url || ''; it.videoAuto = true;
+        const obsAntes = it.observacao;
+        aplicar(it, e.c || { exercicio: e.exercicio, video_url: e.video_url }, { manterSeries: true });
+        it.observacao = obsAntes;
         desenhar(); aviso(`Trocado por "${e.exercicio}". Séries e observações mantidas.`);
       }),
       opc('Adicionar exercício alternativo', async () => {
@@ -794,7 +815,7 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
   const desenhar = () => {
     limpar(caixaItens, itens.map((it, n) => {
       const entrada = (k, rot, ph, extra = {}) => campo(rot, h('input', { value: it[k] || '', placeholder: ph, ...extra, oninput: (e) => { it[k] = e.target.value; } }));
-      const exercicio = h('input', { value: it.exercicio || '', list: 'exercicios-conhecidos', placeholder: 'Nome do exercício', required: true,
+      const exercicio = h('input', { value: it.exercicio || '', placeholder: 'Digite para buscar na sua base…', required: true,
         oninput: (e) => {
           it.exercicio = e.target.value;
           const c = porNome.get(e.target.value.trim().toLowerCase());
@@ -814,7 +835,11 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
       return h('div', { class: 'cartao item' },
         h('div', { class: 'item-topo' },
           h('span', { class: 'num' }, n + 1),
-          h('div', { class: 'item-nome' }, exercicio),
+          h('div', { class: 'item-nome' }, autocompletar(exercicio, {
+            opcoes: opcoesAuto, desenhar: linhaAuto,
+            escolher: (o) => { aplicar(it, o.c); desenhar(); },
+            vazio: (q) => h('span', null, `"${q}" não está na sua base. `, h('a', { href: '#/exercicio/novo', target: '_blank' }, 'Cadastrar exercício'))
+          })),
           h('div', { class: 'item-acoes' },
             h('button', { class: 'btn-icone', type: 'button', 'aria-label': 'Subir exercício', disabled: n === 0, onclick: () => { [itens[n - 1], itens[n]] = [itens[n], itens[n - 1]]; desenhar(); } }, icone('up', 18)),
             h('button', { class: 'btn-icone', type: 'button', 'aria-label': 'Descer exercício', disabled: n === itens.length - 1, onclick: () => { [itens[n + 1], itens[n]] = [itens[n], itens[n + 1]]; desenhar(); } }, icone('down', 18)),
@@ -845,12 +870,12 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
           } }, 'Replicar séries')),
         h('details', { class: 'link-video', open: !vid && !!it.video_url },
           h('summary', null, vid ? 'Trocar vídeo' : 'Adicionar vídeo'),
-          campo('Link do vídeo', video, 'Dica: cadastre o vídeo na aba Vídeos com o mesmo nome do exercício e ele aparece sozinho.')));
+          campo('Link do vídeo', video, 'Dica: cadastre o exercício na aba Exercícios com o vídeo; ao escolher pelo nome, o vídeo vem junto.')));
     }));
   };
 
   const salvar = h('button', { class: 'btn largo', type: 'submit' }, 'Salvar treino');
-  limpar(main, lista, h('form', { class: 'form', onsubmit: (e) => {
+  limpar(main, h('form', { class: 'form', onsubmit: (e) => {
     e.preventDefault();
     const validos = itens.filter((i) => (i.exercicio || '').trim());
     if (!nome.value.trim()) return aviso('Dê um nome ao treino.', 'erro');
@@ -1393,4 +1418,170 @@ async function telaVideos() {
     h('div', { class: 'cabecalho-lista' }, h('h2', null, `Seus vídeos (${videos.length})`)),
     videos.length > 4 ? busca : null, lista);
   desenhar();
+}
+
+// ---------------------------------------------------------------------
+// TREINADORA: base de exercícios (com vídeo, características e marcações)
+// ---------------------------------------------------------------------
+const GRUPOS = ['Peito', 'Costas', 'Ombros', 'Bíceps', 'Tríceps', 'Antebraço', 'Abdômen', 'Lombar', 'Glúteos', 'Quadríceps',
+  'Posterior de coxa', 'Adutores', 'Abdutores', 'Panturrilha', 'Corpo inteiro', 'Cardio', 'Mobilidade'];
+const EQUIPAMENTOS = ['Barra', 'Halteres', 'Máquina', 'Polia / cabo', 'Smith', 'Peso corporal', 'Kettlebell', 'Elástico', 'Anilha', 'Banco', 'Bola suíça', 'TRX'];
+const MARCACOES = ['Composto', 'Isolado', 'Unilateral', 'Bilateral', 'Iniciante', 'Avançado', 'Isometria', 'Pliometria', 'Em casa', 'Sem impacto'];
+
+async function telaExercicios() {
+  const main = pagina({ titulo: 'Exercícios', nav: 'treinadora' });
+  girando(main);
+  const lista = await dados.listarExercicios();
+  let grupo = '';
+  const busca = h('input', { type: 'search', placeholder: 'Buscar por nome, grupo, equipamento ou marcação', 'aria-label': 'Buscar exercício' });
+  const chips = h('div', { class: 'filtro-grupos', role: 'group', 'aria-label': 'Filtrar por grupo muscular' });
+  const res = h('div', { class: 'lista-exercicios' });
+  const usados = new Set(lista.flatMap((x) => x.grupos || []));
+  const pintarChips = () => limpar(chips, ['', ...GRUPOS.filter((g) => usados.has(g))].map((g) =>
+    h('button', { type: 'button', class: 'chip' + (grupo === g ? ' ativo' : ''), 'aria-pressed': grupo === g, onclick: () => { grupo = g; pintarChips(); desenhar(); } }, g || 'Todos')));
+  const desenhar = () => {
+    const base = lista.filter((x) => !grupo || (x.grupos || []).includes(grupo))
+      .map((x) => ({ nome: x.nome, x, busca: [...(x.grupos || []), x.equipamento, ...(x.marcacoes || [])].filter(Boolean).join(' ') }));
+    const vis = filtrar(base, busca.value, 1000);
+    limpar(res, vis.length ? vis.map(({ x }) => h('a', { class: 'ex-cartao', href: `#/exercicio/${x.id}` },
+      h('span', { class: 'ex-thumb' + (x.video_url ? '' : ' sem') }, x.video_url ? (miniaturaVideo(x.video_url, () => {}) || icone('dumbbell', 24)) : icone('dumbbell', 24)),
+      h('span', { class: 'ex-info' },
+        h('strong', null, x.nome),
+        (x.grupos || []).length ? h('span', { class: 'ex-tags' }, x.grupos.map((g) => h('span', { class: 'tag' }, g))) : null,
+        h('small', null, [x.equipamento, ...(x.marcacoes || [])].filter(Boolean).join(' · ') || (x.video_url ? '' : 'Sem vídeo'))))) 
+      : vazio(lista.length ? 'Nenhum exercício encontrado.' : 'Sua base ainda está vazia. Cadastre o primeiro exercício!'));
+    res.querySelectorAll('.ex-thumb .thumb').forEach((b) => { b.tabIndex = -1; b.removeAttribute('aria-label'); });
+  };
+  busca.addEventListener('input', desenhar);
+  const usado = lista.reduce((t, x) => t + (Number(x.video_tamanho) || 0), 0);
+  const pct = Math.min(100, Math.round((usado / ESPACO_TOTAL) * 100));
+  limpar(main,
+    h('a', { class: 'criar-rotina', href: '#/exercicio/novo' }, icone('plus', 20), ' Novo exercício'),
+    h('div', { class: 'cartao form' }, busca, chips),
+    h('div', { class: 'cabecalho-lista' }, h('h2', null, `Sua base (${lista.length})`)),
+    res,
+    h('div', { class: 'espaco-uso' },
+      h('div', { class: 'espaco-texto' }, h('span', null, 'Espaço dos vídeos enviados do celular'), h('b', null, `${mb(usado)} de 1 GB`)),
+      h('div', { class: 'barra', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: `width:${Math.max(pct, usado ? 1 : 0)}%` })),
+      h('small', { class: 'muted' }, 'Links do YouTube não ocupam espaço.')));
+  pintarChips(); desenhar();
+}
+
+async function telaExercicio(id) {
+  const novo = id === 'novo';
+  const main = pagina({ titulo: novo ? 'Novo exercício' : 'Editar exercício', voltar: '#/exercicios', nav: 'treinadora' });
+  girando(main);
+  const lista = await dados.listarExercicios();
+  const ex = novo ? { nome: '', grupos: [], marcacoes: [] } : lista.find((x) => x.id === id);
+  if (!ex) return limpar(main, vazio('Exercício não encontrado.'));
+  let grupos = [...(ex.grupos || [])], marcacoes = [...(ex.marcacoes || [])];
+
+  const nome = h('input', { value: ex.nome, required: true, placeholder: 'ex.: Puxada alta na barra' });
+  // grupos musculares
+  const caixaGrupos = h('div', { class: 'chips-multi' });
+  const pintarGrupos = () => limpar(caixaGrupos, GRUPOS.map((g) => h('button', { type: 'button', class: 'chip' + (grupos.includes(g) ? ' ativo' : ''), 'aria-pressed': grupos.includes(g),
+    onclick: () => { grupos = grupos.includes(g) ? grupos.filter((x) => x !== g) : [...grupos, g]; pintarGrupos(); } }, g)));
+  // equipamento
+  const equipamento = h('input', { value: ex.equipamento || '', list: 'lista-equip', placeholder: 'ex.: Polia / cabo' });
+  // marcações (tags livres)
+  const caixaTags = h('div', { class: 'tags-editor' });
+  const novaTag = h('input', { placeholder: 'Escreva e aperte Enter', 'aria-label': 'Nova marcação' });
+  const sugestoes = h('div', { class: 'chips-multi sugestoes' });
+  const addTag = (t) => { t = t.trim(); if (t && !marcacoes.some((m) => m.toLowerCase() === t.toLowerCase())) marcacoes.push(t); novaTag.value = ''; pintarTags(); };
+  const pintarTags = () => {
+    limpar(caixaTags, marcacoes.map((m) => h('span', { class: 'tag removivel' }, m,
+      h('button', { type: 'button', 'aria-label': `Remover ${m}`, onclick: () => { marcacoes = marcacoes.filter((x) => x !== m); pintarTags(); } }, '×'))), novaTag);
+    limpar(sugestoes, MARCACOES.filter((m) => !marcacoes.includes(m)).map((m) => h('button', { type: 'button', class: 'chip pequeno', onclick: () => addTag(m) }, '+ ' + m)));
+  };
+  novaTag.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(novaTag.value); } });
+  novaTag.addEventListener('blur', () => { if (novaTag.value.trim()) addTag(novaTag.value); });
+
+  // vídeo
+  let modo = ex.video_url ? 'atual' : 'arquivo';
+  let removerVideo = false;
+  const arquivo = h('input', { type: 'file', accept: 'video/*', class: 'oculto', id: 'arquivo-video' });
+  const link = h('input', { type: 'url', inputmode: 'url', placeholder: 'https://youtube.com/shorts/…', value: ex.video_url && idYoutube(ex.video_url) ? ex.video_url : '' });
+  const preview = h('div', { class: 'video-preview' });
+  const infoArq = h('small', { class: 'muted' });
+  const escolher = h('label', { class: 'btn secundario largo', for: 'arquivo-video' }, icone('upload', 18), ' Escolher vídeo do celular');
+  let urlPrevia = null;
+  arquivo.addEventListener('change', () => {
+    const f = arquivo.files[0];
+    if (urlPrevia) URL.revokeObjectURL(urlPrevia);
+    if (!f) { limpar(preview); infoArq.textContent = ''; return; }
+    urlPrevia = URL.createObjectURL(f);
+    const v = h('video', { src: urlPrevia, controls: true, playsinline: true, muted: true, preload: 'metadata', class: 'video-arquivo' });
+    v.setAttribute('playsinline', '');
+    limpar(preview, h('div', { class: 'video' }, v));
+    infoArq.textContent = `${f.name || 'vídeo'} · ${mb(f.size)}` + (f.size > LIMITE_VIDEO ? ' · grande demais (máx. 50 MB)' : '');
+    infoArq.className = f.size > LIMITE_VIDEO ? 'alerta-texto' : 'muted';
+    escolher.lastChild.textContent = ' Trocar vídeo';
+    if (!nome.value.trim() && f.name) nome.value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  });
+  const abasVideo = h('div', { class: 'chips modo-video' + (ex.video_url ? ' tres' : ''), role: 'tablist' });
+  const corpoVideo = h('div', { class: 'painel-modo' });
+  const atualMidia = h('div', { class: 'item-video' });
+  const pintarVideo = () => {
+    const ops = [...(ex.video_url ? [['atual', 'Vídeo atual']] : []), ['arquivo', 'Do celular'], ['link', 'Link do YouTube']];
+    limpar(abasVideo, ops.map(([m, rot]) => h('button', { type: 'button', role: 'tab', class: 'chip' + (modo === m ? ' ativo' : ''), 'aria-selected': modo === m,
+      onclick: () => { modo = m; pintarVideo(); } }, rot)));
+    if (modo === 'atual') {
+      limpar(atualMidia, removerVideo ? null : miniaturaVideo(ex.video_url, () => limpar(atualMidia, videoPlayer(ex.video_url, { autoplay: true }))));
+      limpar(corpoVideo, removerVideo ? h('p', { class: 'muted' }, 'O vídeo será removido ao salvar.') : atualMidia,
+        h('button', { type: 'button', class: 'btn texto ' + (removerVideo ? '' : 'perigo'), onclick: () => { removerVideo = !removerVideo; pintarVideo(); } },
+          removerVideo ? 'Desfazer' : 'Remover vídeo'));
+    } else if (modo === 'arquivo') limpar(corpoVideo, arquivo, escolher, preview, infoArq);
+    else limpar(corpoVideo, campo('Link do YouTube', link, 'No YouTube, publique como "Não listado" e cole o link aqui.'));
+  };
+
+  // séries padrão
+  const sp = ex.serie_padrao || {};
+  const spSerieRep = h('input', { value: juntarSerieRep(sp), placeholder: '3/ 10-12', 'aria-label': 'Séries e repetições padrão' });
+  const spDesc = h('input', { value: sp.descanso || '', placeholder: '60s', 'aria-label': 'Intervalo padrão' });
+  const instrucoes = h('textarea', { rows: 3, placeholder: 'Como executar, pontos de atenção… (vai para as observações do exercício no treino)' }, ex.instrucoes || '');
+
+  const salvar = h('button', { class: 'btn largo', type: 'submit' }, 'Salvar exercício');
+  const form = h('form', { class: 'form', onsubmit: (e) => {
+    e.preventDefault();
+    if (novaTag.value.trim()) addTag(novaTag.value);
+    const n = nome.value.trim();
+    if (!n) return aviso('Dê um nome ao exercício.', 'erro');
+    let f = null, url = removerVideo ? null : ex.video_url || null;
+    if (modo === 'arquivo' && arquivo.files[0]) {
+      f = arquivo.files[0];
+      if (f.size > LIMITE_VIDEO) return aviso('O vídeo passa de 50 MB. Grave mais curto ou em 720p.', 'erro');
+    } else if (modo === 'link' && link.value.trim()) {
+      if (!idYoutube(link.value)) return aviso('Cole um link válido do YouTube.', 'erro');
+      url = link.value.trim();
+    }
+    const serie = spSerieRep.value.trim() || spDesc.value.trim() ? { ...separarSerieRep(spSerieRep.value), descanso: spDesc.value.trim() } : null;
+    acao(salvar, async () => {
+      if (f) salvar.textContent = 'Enviando vídeo…';
+      await dados.salvarExercicio({ id: novo ? undefined : ex.id, nome: n, grupos, equipamento: equipamento.value.trim(), marcacoes,
+        instrucoes: instrucoes.value.trim(), serie_padrao: serie, video_url: url, video_url_original: ex.video_url || null, video_caminho: ex.video_caminho || null }, f);
+      aviso('Exercício salvo!');
+      location.hash = '#/exercicios';
+    });
+  } },
+  h('datalist', { id: 'lista-equip' }, EQUIPAMENTOS.map((x) => h('option', { value: x }))),
+  h('div', { class: 'cartao form' }, campo('Nome do exercício', nome)),
+  h('div', { class: 'cartao form' }, h('h2', null, 'Vídeo'), abasVideo, corpoVideo),
+  h('div', { class: 'cartao form' },
+    h('h2', null, 'Características'),
+    h('div', { class: 'campo' }, h('span', { class: 'rotulo' }, 'Grupos musculares'), caixaGrupos),
+    campo('Equipamento', equipamento),
+    h('div', { class: 'campo' }, h('span', { class: 'rotulo' }, 'Marcações'), caixaTags, sugestoes)),
+  h('div', { class: 'cartao form' },
+    h('h2', null, 'Padrão no treino'),
+    h('p', { class: 'muted pequeno-texto' }, 'Opcional. Ao escolher este exercício num treino novo, já vem com isso preenchido.'),
+    h('div', { class: 'grade-campos' }, campo('Série/rep', spSerieRep), campo('Intervalo', spDesc)),
+    campo('Instruções de execução', instrucoes)),
+  salvar,
+  novo ? null : h('button', { class: 'btn texto perigo largo', type: 'button', onclick: async (e) => {
+    if (!(await confirmar(`Excluir "${ex.nome}" da sua base? Os treinos que já usam continuam iguais.`, 'Excluir'))) return;
+    acao(e.currentTarget, async () => { await dados.excluirExercicio(ex); aviso('Exercício excluído.'); location.hash = '#/exercicios'; });
+  } }, 'Excluir exercício'));
+  limpar(main, form);
+  pintarGrupos(); pintarTags(); pintarVideo();
+  if (novo) nome.focus();
 }

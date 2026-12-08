@@ -54,6 +54,7 @@ export function traduzirErro(e) {
   if (/row-level security|permission denied/i.test(msg)) return 'Você não tem permissão para fazer isso.';
   if (/duplicate key.*checkins/i.test(msg)) return 'Você já fez check-in neste dia.';
   if (/duplicate key.*videos/i.test(msg)) return 'Já existe um vídeo com esse nome na biblioteca.';
+  if (/duplicate key.*exercicios/i.test(msg)) return 'Já existe um exercício com esse nome na sua base.';
   if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'O vídeo é grande demais (máximo de 50 MB). Grave mais curto ou em qualidade menor.';
   if (/payload too large|exceeded the maximum/i.test(msg)) return 'A foto é grande demais. Tente outra.';
   return msg && msg.length < 140 ? msg : 'Não foi possível concluir. Tente de novo em instantes.';
@@ -277,6 +278,26 @@ function criarDemo() {
       d.rotinas = d.rotinas.filter((r) => r.id !== id);
       gravar(d);
     },
+    async listarExercicios() {
+      const d = ler(); exigirTreinadora(d);
+      return (d.exercicios || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
+    },
+    async salvarExercicio(ex, arquivo) {
+      const d = ler(); exigirTreinadora(d); d.exercicios = d.exercicios || [];
+      const nome = ex.nome.trim();
+      if (d.exercicios.some((x) => x.id !== ex.id && x.nome.trim().toLowerCase() === nome.toLowerCase())) throw new Error('duplicate key value violates unique constraint "exercicios_nome_key"');
+      const campos = { nome, grupos: ex.grupos || [], equipamento: ex.equipamento || null, marcacoes: ex.marcacoes || [], instrucoes: ex.instrucoes || null,
+        serie_padrao: ex.serie_padrao || null, video_url: ex.video_url || null };
+      if (arquivo) Object.assign(campos, { video_url: URL.createObjectURL(arquivo), video_caminho: 'demo', video_tamanho: arquivo.size });
+      else if (campos.video_url !== (ex.video_url_original ?? campos.video_url)) Object.assign(campos, { video_caminho: null, video_tamanho: 0 });
+      let x = ex.id && d.exercicios.find((y) => y.id === ex.id);
+      if (x) Object.assign(x, campos); else { x = { id: novoId(), video_caminho: null, video_tamanho: 0, ...campos, created_at: agora() }; d.exercicios.push(x); }
+      gravar(d); return { ...x };
+    },
+    async excluirExercicio(ex) {
+      const d = ler(); exigirTreinadora(d);
+      d.exercicios = (d.exercicios || []).filter((x) => x.id !== ex.id); gravar(d);
+    },
     async listarVideos() {
       const d = ler(); exigirTreinadora(d);
       return (d.videos || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
@@ -477,6 +498,36 @@ function criarSupabase() {
     },
     async marcarRotina(id, campos) { await r(sb.from('rotinas').update(campos).eq('id', id)); },
     async apagarRotina(id) { await r(sb.from('rotinas').delete().eq('id', id)); },
+    async listarExercicios() {
+      return r(sb.from('exercicios').select('*').order('nome'));
+    },
+    async salvarExercicio(ex, arquivo) {
+      const campos = { nome: ex.nome.trim(), grupos: ex.grupos || [], equipamento: ex.equipamento || null, marcacoes: ex.marcacoes || [],
+        instrucoes: ex.instrucoes || null, serie_padrao: ex.serie_padrao || null, video_url: ex.video_url || null };
+      let novoCaminho = null;
+      if (arquivo) {
+        const ext = ((arquivo.name || '').match(/\.([a-z0-9]{2,4})$/i) || [, 'mp4'])[1].toLowerCase();
+        novoCaminho = `${novoId()}.${ext}`;
+        await r(sb.storage.from('videos').upload(novoCaminho, arquivo, { contentType: arquivo.type || 'video/mp4', cacheControl: '31536000' }));
+        Object.assign(campos, { video_url: sb.storage.from('videos').getPublicUrl(novoCaminho).data.publicUrl, video_caminho: novoCaminho, video_tamanho: arquivo.size });
+      } else if (campos.video_url !== (ex.video_url_original ?? campos.video_url)) {
+        Object.assign(campos, { video_caminho: null, video_tamanho: 0 });
+      }
+      try {
+        const salvo = ex.id ? await r(sb.from('exercicios').update(campos).eq('id', ex.id).select().single())
+          : await r(sb.from('exercicios').insert(campos).select().single());
+        // vídeo antigo enviado do celular que foi trocado: apaga o arquivo
+        if (ex.video_caminho && (novoCaminho || campos.video_caminho === null)) await sb.storage.from('videos').remove([ex.video_caminho]);
+        return salvo;
+      } catch (e) {
+        if (novoCaminho) await sb.storage.from('videos').remove([novoCaminho]);
+        throw e;
+      }
+    },
+    async excluirExercicio(ex) {
+      if (ex.video_caminho) await sb.storage.from('videos').remove([ex.video_caminho]);
+      await r(sb.from('exercicios').delete().eq('id', ex.id));
+    },
     async listarVideos() {
       return r(sb.from('videos').select('*').order('nome'));
     },
