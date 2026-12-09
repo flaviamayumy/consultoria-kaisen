@@ -568,7 +568,7 @@ function criarSupabase() {
     },
     async enviarFotos(alunoId, dia, lista) {
       for (const { arquivo, angulo } of lista) {
-        const blob = await reduzirFoto(arquivo);
+        const blob = await reduzirFoto(arquivo, 2000, 0.85);
         const caminho = `${alunoId}/${novoId()}.jpg`;
         await r(sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg' }));
         await r(sb.from('fotos').insert({ aluno_id: alunoId, dia, angulo, caminho }));

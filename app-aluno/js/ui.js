@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=12';
+import { traduzirErro } from './dados.js?v=13';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.
@@ -397,11 +397,39 @@ export function autocompletar(input, { opcoes, desenhar, escolher, vazio = null 
 export function ampliarFoto(lista, i = 0) {
   if (!lista.length) return;
   const anterior = document.activeElement;
-  const img = h('img', { class: 'zoom-img', alt: '' });
+  const img = h('img', { class: 'zoom-img', alt: '', draggable: false });
+  const area = h('div', { class: 'zoom-area' }, img);
   const leg = h('p', { class: 'zoom-leg' });
   const cont = h('span', { class: 'zoom-cont' });
+  const dica = h('span', { class: 'zoom-dica' });
+  const nivel = h('span', { class: 'zoom-nivel' });
+  const MAX = 6;
+  let s = 1, tx = 0, ty = 0;
+  const limitar = () => {
+    const w = img.offsetWidth, hh = img.offsetHeight;
+    const mx = Math.max(0, (w * s - w) / 2), my = Math.max(0, (hh * s - hh) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  };
+  const aplicar = (anim) => {
+    limitar();
+    img.style.transition = anim ? 'transform .18s ease-out' : 'none';
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    area.classList.toggle('ampliada', s > 1.01);
+    nivel.textContent = s > 1.01 ? `${Math.round(s * 100)}%` : '';
+  };
+  // amplia para a escala n mantendo parado o ponto (cx, cy) da tela
+  const zoomEm = (n, cx, cy, anim) => {
+    n = Math.min(MAX, Math.max(1, n));
+    const r = area.getBoundingClientRect();
+    const px = cx - (r.left + r.width / 2), py = cy - (r.top + r.height / 2);
+    tx = px - (px - tx) * (n / s); ty = py - (py - ty) * (n / s); s = n;
+    if (s === 1) { tx = 0; ty = 0; }
+    aplicar(anim);
+  };
+  const resetar = () => { s = 1; tx = 0; ty = 0; aplicar(false); };
   const mostrar = (k) => {
     i = (k + lista.length) % lista.length;
+    resetar();
     img.src = lista[i].src; img.alt = lista[i].legenda || 'Foto ampliada';
     leg.textContent = lista[i].legenda || '';
     cont.textContent = lista.length > 1 ? `${i + 1} / ${lista.length}` : '';
@@ -413,24 +441,82 @@ export function ampliarFoto(lista, i = 0) {
     if (anterior && anterior.focus) anterior.focus();
   };
   const tecla = (e) => {
-    if (e.key === 'Escape') fechar();
+    if (e.key === 'Escape') { if (s > 1.01) { resetar(); } else fechar(); }
     else if (e.key === 'ArrowRight' && lista.length > 1) mostrar(i + 1);
     else if (e.key === 'ArrowLeft' && lista.length > 1) mostrar(i - 1);
+    else if (e.key === '+' || e.key === '=') { const r = area.getBoundingClientRect(); zoomEm(s * 1.4, r.left + r.width / 2, r.top + r.height / 2, true); }
+    else if (e.key === '-') { const r = area.getBoundingClientRect(); zoomEm(s / 1.4, r.left + r.width / 2, r.top + r.height / 2, true); }
+    else if (e.key === '0') resetar();
   };
+
+  // rodinha do mouse / gesto de pinça do trackpad
+  area.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022));
+    zoomEm(s * f, e.clientX, e.clientY, false);
+  }, { passive: false });
+  // duplo clique: alterna 2,5x no ponto clicado
+  area.addEventListener('dblclick', (e) => { e.preventDefault(); if (s > 1.01) resetar(); else zoomEm(2.5, e.clientX, e.clientY, true); });
+
+  // arrastar (mouse e dedo) e pinça com dois dedos
+  const toques = new Map();
+  let arrasto = null, pinca = null, moveu = false, xSwipe = null;
+  area.addEventListener('pointerdown', (e) => {
+    area.setPointerCapture(e.pointerId);
+    toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moveu = false;
+    if (toques.size === 2) {
+      const [a, b] = [...toques.values()];
+      pinca = { d: Math.hypot(a.x - b.x, a.y - b.y), s0: s }; arrasto = null; xSwipe = null;
+    } else if (toques.size === 1) {
+      arrasto = { x: e.clientX, y: e.clientY, tx, ty };
+      xSwipe = s <= 1.01 ? e.clientX : null;
+    }
+  });
+  area.addEventListener('pointermove', (e) => {
+    if (!toques.has(e.pointerId)) return;
+    toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinca && toques.size === 2) {
+      const [a, b] = [...toques.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomEm(pinca.s0 * (d / pinca.d), (a.x + b.x) / 2, (a.y + b.y) / 2, false);
+      moveu = true;
+    } else if (arrasto && s > 1.01) {
+      tx = arrasto.tx + (e.clientX - arrasto.x); ty = arrasto.ty + (e.clientY - arrasto.y);
+      if (Math.abs(e.clientX - arrasto.x) + Math.abs(e.clientY - arrasto.y) > 4) moveu = true;
+      aplicar(false);
+    }
+  });
+  const soltar = (e) => {
+    if (!toques.has(e.pointerId)) return;
+    toques.delete(e.pointerId);
+    if (toques.size < 2) pinca = null;
+    if (toques.size === 0) {
+      // deslizar para o lado (sem zoom) troca de foto
+      if (xSwipe !== null && lista.length > 1 && s <= 1.01) {
+        const dx = e.clientX - xSwipe;
+        if (Math.abs(dx) > 60) { mostrar(i + (dx < 0 ? 1 : -1)); moveu = true; }
+      }
+      arrasto = null; xSwipe = null;
+    }
+  };
+  area.addEventListener('pointerup', soltar);
+  area.addEventListener('pointercancel', soltar);
+  area.addEventListener('click', (e) => e.stopPropagation());
+
   const seta = (dir) => lista.length > 1 ? h('button', { class: 'zoom-seta ' + (dir < 0 ? 'esq' : 'dir'), type: 'button', 'aria-label': dir < 0 ? 'Foto anterior' : 'Próxima foto',
     onclick: (e) => { e.stopPropagation(); mostrar(i + dir); } }, dir < 0 ? '‹' : '›') : null;
+  const btnZoom = (rot, f, txt) => h('button', { type: 'button', class: 'zoom-btn', 'aria-label': rot, onclick: (e) => {
+    e.stopPropagation(); const r = area.getBoundingClientRect(); if (f === 0) resetar(); else zoomEm(s * f, r.left + r.width / 2, r.top + r.height / 2, true);
+  } }, txt);
   const fechar_btn = h('button', { class: 'zoom-fechar', type: 'button', 'aria-label': 'Fechar foto', onclick: (e) => { e.stopPropagation(); fechar(); } }, '✕');
-  const caixa = h('div', { class: 'zoom-caixa', onclick: (e) => e.stopPropagation() }, img, h('div', { class: 'zoom-rodape' }, leg, cont));
+  const controles = h('div', { class: 'zoom-ctrl', onclick: (e) => e.stopPropagation() },
+    btnZoom('Diminuir zoom', 1 / 1.4, '−'), nivel, btnZoom('Aumentar zoom', 1.4, '+'), btnZoom('Tamanho original', 0, '⟲'));
+  dica.textContent = matchMedia('(pointer: coarse)').matches ? 'Use dois dedos para ampliar' : 'Use a rodinha do mouse para ampliar · arraste para mover';
+  const caixa = h('div', { class: 'zoom-caixa', onclick: (e) => e.stopPropagation() }, area,
+    h('div', { class: 'zoom-rodape' }, leg, cont), dica);
   const fundo = h('div', { class: 'zoom-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Foto ampliada', onclick: fechar },
-    fechar_btn, seta(-1), caixa, seta(1));
-  // arrastar para os lados no celular troca a foto
-  let x0 = null;
-  caixa.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-  caixa.addEventListener('touchend', (e) => {
-    if (x0 === null || lista.length < 2) return;
-    const dx = e.changedTouches[0].clientX - x0; x0 = null;
-    if (Math.abs(dx) > 50) mostrar(i + (dx < 0 ? 1 : -1));
-  });
+    fechar_btn, controles, seta(-1), caixa, seta(1));
   document.addEventListener('keydown', tecla);
   document.body.append(fundo);
   mostrar(i);
