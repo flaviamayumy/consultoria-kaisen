@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=11';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=12';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
-  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar
-} from './ui.js?v=11';
+  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis
+} from './ui.js?v=12';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -1169,6 +1169,7 @@ async function abaFotos(el, aluno, souT) {
           h('div', { class: 'comp-par' }, quadro(a, `Antes · ${dataBR(antes.value)}`), quadro(b, `Depois · ${dataBR(depois.value)}`)));
       }).filter(Boolean);
       limpar(grade, linhas.length ? linhas : vazio('Sem fotos do mesmo ângulo nessas datas.'));
+      fotosAmpliaveis(grade);
     };
     antes.addEventListener('change', desenhar);
     depois.addEventListener('change', desenhar);
@@ -1180,7 +1181,7 @@ async function abaFotos(el, aluno, souT) {
   }
 
   // galeria por data
-  const galeria = datas.slice().reverse().map((d) => h('div', { class: 'cartao' },
+  const galeria = datas.slice().reverse().map((d) => fotosAmpliaveis(h('div', { class: 'cartao' },
     h('h3', { class: 'grupo' }, dataBR(d)),
     h('div', { class: 'fotos' }, fotos.filter((f) => f.dia === d).map((f) => h('figure', { class: 'foto' },
       urls[f.caminho] ? h('img', { src: urls[f.caminho], alt: `${NOME_ANGULO[f.angulo]} em ${dataBR(d)}`, loading: 'lazy' }) : h('div', { class: 'foto-vazia' }, 'foto'),
@@ -1189,7 +1190,7 @@ async function abaFotos(el, aluno, souT) {
           const b = e.currentTarget;
           if (!(await confirmar('Apagar esta foto? Não dá para desfazer.', 'Apagar'))) return;
           acao(b, async () => { await dados.excluirFoto(f); aviso('Foto apagada.'); abrirAba(el, 'fotos', aluno, souT); });
-        } }, icone('trash', 16))))))));
+        } }, icone('trash', 16)))))))));
 
   limpar(el,
     comparacao,

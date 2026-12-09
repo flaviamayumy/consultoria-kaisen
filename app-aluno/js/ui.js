@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=11';
+import { traduzirErro } from './dados.js?v=12';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.
@@ -388,4 +388,67 @@ export function autocompletar(input, { opcoes, desenhar, escolher, vazio = null 
   if (input.parentNode) input.replaceWith(caixa);
   caixa.append(input, lista);
   return caixa;
+}
+
+// ---------------------------------------------------------------------
+// Foto ampliada por cima da página (a página continua visível atrás)
+// lista: [{ src, legenda }] · i: qual abrir
+// ---------------------------------------------------------------------
+export function ampliarFoto(lista, i = 0) {
+  if (!lista.length) return;
+  const anterior = document.activeElement;
+  const img = h('img', { class: 'zoom-img', alt: '' });
+  const leg = h('p', { class: 'zoom-leg' });
+  const cont = h('span', { class: 'zoom-cont' });
+  const mostrar = (k) => {
+    i = (k + lista.length) % lista.length;
+    img.src = lista[i].src; img.alt = lista[i].legenda || 'Foto ampliada';
+    leg.textContent = lista[i].legenda || '';
+    cont.textContent = lista.length > 1 ? `${i + 1} / ${lista.length}` : '';
+  };
+  const fechar = () => {
+    fundo.classList.remove('aberto');
+    document.removeEventListener('keydown', tecla);
+    setTimeout(() => fundo.remove(), 180);
+    if (anterior && anterior.focus) anterior.focus();
+  };
+  const tecla = (e) => {
+    if (e.key === 'Escape') fechar();
+    else if (e.key === 'ArrowRight' && lista.length > 1) mostrar(i + 1);
+    else if (e.key === 'ArrowLeft' && lista.length > 1) mostrar(i - 1);
+  };
+  const seta = (dir) => lista.length > 1 ? h('button', { class: 'zoom-seta ' + (dir < 0 ? 'esq' : 'dir'), type: 'button', 'aria-label': dir < 0 ? 'Foto anterior' : 'Próxima foto',
+    onclick: (e) => { e.stopPropagation(); mostrar(i + dir); } }, dir < 0 ? '‹' : '›') : null;
+  const fechar_btn = h('button', { class: 'zoom-fechar', type: 'button', 'aria-label': 'Fechar foto', onclick: (e) => { e.stopPropagation(); fechar(); } }, '✕');
+  const caixa = h('div', { class: 'zoom-caixa', onclick: (e) => e.stopPropagation() }, img, h('div', { class: 'zoom-rodape' }, leg, cont));
+  const fundo = h('div', { class: 'zoom-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Foto ampliada', onclick: fechar },
+    fechar_btn, seta(-1), caixa, seta(1));
+  // arrastar para os lados no celular troca a foto
+  let x0 = null;
+  caixa.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  caixa.addEventListener('touchend', (e) => {
+    if (x0 === null || lista.length < 2) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) mostrar(i + (dx < 0 ? 1 : -1));
+  });
+  document.addEventListener('keydown', tecla);
+  document.body.append(fundo);
+  mostrar(i);
+  requestAnimationFrame(() => fundo.classList.add('aberto'));
+  fechar_btn.focus();
+}
+
+// Deixa todas as fotos de um bloco clicáveis; abre ampliada com as outras do mesmo bloco
+export function fotosAmpliaveis(bloco) {
+  const imgs = [...bloco.querySelectorAll('img')];
+  const lista = imgs.map((im) => ({ src: im.src, legenda: im.alt }));
+  imgs.forEach((im, k) => {
+    im.classList.add('ampliavel');
+    im.tabIndex = 0;
+    im.setAttribute('role', 'button');
+    im.setAttribute('aria-label', 'Ampliar: ' + (im.alt || 'foto'));
+    im.addEventListener('click', () => ampliarFoto(lista, k));
+    im.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ampliarFoto(lista, k); } });
+  });
+  return bloco;
 }
