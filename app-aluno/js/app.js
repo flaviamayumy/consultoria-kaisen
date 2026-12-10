@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=13';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=15';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
   videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis
-} from './ui.js?v=13';
+} from './ui.js?v=15';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -35,6 +35,7 @@ const PERGUNTAS = [
 const ANGULOS = [['frente', 'Frente'], ['lado', 'Lado'], ['costas', 'Costas']];
 const NOME_ANGULO = { frente: 'Frente', lado: 'Lado', costas: 'Costas', outra: 'Outra' };
 const ABAS = [['treinos', 'Treinos', 'dumbbell'], ['checkin', 'Check-in', 'calendar'], ['fotos', 'Fotos', 'camera'], ['anamnese', 'Anamnese', 'clipboard']];
+const ABAS_T = [...ABAS, ['evolucao', 'Evolução', 'fire']];
 
 // ---------------------------------------------------------------------
 // Marca (torii em SVG, igual ao site)
@@ -251,6 +252,7 @@ async function render() {
     if (eu.papel === 'treinadora') {
       if (r0 === 'aluno' && r2 === 'treino') return telaEditorTreino(r1, r3, r4);
       if (r0 === 'aluno' && r2 === 'rotina' && r3) return telaRotina(r1, r3);
+      if (r0 === 'aluno' && r2 === 'relatorio' && r3 && r4) return telaRelatorio(r1, r3, r4);
       if (r0 === 'aluno' && r1) return telaAlunoDaTreinadora(r1, r2 || 'treinos', r3);
       if (r0 === 'exercicios' || r0 === 'videos') return telaExercicios();
       if (r0 === 'exercicio' && r1) return telaExercicio(r1);
@@ -280,6 +282,7 @@ async function abrirAba(el, aba, aluno, souTreinadora, sub) {
   if (aba === 'checkin') return abaCheckin(el, aluno, souTreinadora);
   if (aba === 'fotos') return abaFotos(el, aluno, souTreinadora);
   if (aba === 'anamnese') return abaAnamnese(el, aluno, souTreinadora);
+  if (aba === 'evolucao') return abaEvolucao(el, aluno);
 }
 
 // ---------------------------------------------------------------------
@@ -328,7 +331,7 @@ async function telaAlunoDaTreinadora(id, aba, sub) {
   const aluno = await dados.perfil(id);
   if (!aluno) return limpar(main, vazio('Aluno não encontrado.'));
   app.querySelector('.titulo-topo').textContent = nomeExibicao(aluno);
-  if (!ABAS.some(([a]) => a === aba)) aba = 'treinos';
+  if (!ABAS_T.some(([a]) => a === aba)) aba = 'treinos';
 
   const corpo = h('div', { class: 'aba-corpo' });
   const cab = h('div', { class: 'cartao cabecalho-aluno' });
@@ -359,7 +362,7 @@ async function telaAlunoDaTreinadora(id, aba, sub) {
   desenharCab();
 
   limpar(main, cab,
-    h('div', { class: 'chips', role: 'tablist' }, ABAS.map(([v, r]) =>
+    h('div', { class: 'chips chips-5', role: 'tablist' }, ABAS_T.map(([v, r]) =>
       h('a', { class: 'chip' + (aba === v ? ' ativo' : ''), href: `#/aluno/${id}/${v}`, role: 'tab', 'aria-selected': aba === v ? 'true' : 'false' }, r))),
     corpo);
   await abrirAba(corpo, aba, aluno, true, sub);
@@ -911,7 +914,7 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
 async function telaTreinoDoAluno(tid) {
   const main = pagina({ titulo: 'Treino', voltar: '#/treinos' });
   girando(main);
-  const [treino, checkins] = await Promise.all([dados.obterTreino(tid), dados.listarCheckins(eu.id)]);
+  const [treino, checkins, historico] = await Promise.all([dados.obterTreino(tid), dados.listarCheckins(eu.id), dados.listarCargas(eu.id).catch(() => [])]);
   if (!treino) return limpar(main, vazio('Treino não encontrado.'));
   app.querySelector('.titulo-topo').textContent = treino.nome;
   const jaFezHoje = checkins.some((c) => c.dia === hojeISO());
@@ -954,6 +957,7 @@ async function telaTreinoDoAluno(tid) {
           it.exercicio = a.exercicio; it.video_url = a.video_url || ''; it.alternativos[k] = atual;
           desenharCartao();
         } }, h('span', { class: 'alt-nome' }, a.exercicio), h('span', { class: 'escolha-sel' }, 'Trocar')))) : null,
+      campoCarga(it, treino, historico),
       area,
       h('div', { class: 'linha-botoes' },
         temVideo(it.video_url) ? h('button', { class: 'btn pequeno secundario', type: 'button', onclick: (e) => {
@@ -1585,4 +1589,237 @@ async function telaExercicio(id) {
   limpar(main, form);
   pintarGrupos(); pintarTags(); pintarVideo();
   if (novo) nome.focus();
+}
+
+// ---------------------------------------------------------------------
+// Registro de carga do aluno (um valor por exercício por dia)
+// ---------------------------------------------------------------------
+const numero = (t) => { const n = parseFloat(String(t ?? '').replace(',', '.').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : null; };
+const kg = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} kg`;
+function campoCarga(it, treino, historico) {
+  const chave = (it.exercicio || '').trim().toLowerCase();
+  const doEx = historico.filter((c) => c.chave === chave).sort((a, b) => a.dia.localeCompare(b.dia));
+  const hoje = doEx.find((c) => c.dia === hojeISO());
+  const ultima = doEx.filter((c) => c.dia < hojeISO()).pop();
+  const entrada = h('input', { type: 'text', inputmode: 'decimal', class: 'carga-input', placeholder: ultima ? String(ultima.carga).replace('.', ',') : '0',
+    value: hoje ? String(hoje.carga).replace('.', ',') : '', 'aria-label': `Carga usada hoje em ${it.exercicio} (kg)` });
+  const reps = h('input', { type: 'text', inputmode: 'numeric', class: 'reps-input', placeholder: 'reps', value: hoje && hoje.reps ? hoje.reps : '', 'aria-label': `Repetições feitas em ${it.exercicio}` });
+  const status = h('span', { class: 'carga-status', 'aria-live': 'polite' });
+  let t = null;
+  const salvar = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const v = entrada.value.trim() === '' ? null : numero(entrada.value);
+      if (entrada.value.trim() !== '' && v === null) { status.textContent = 'número inválido'; status.className = 'carga-status erro'; return; }
+      status.textContent = 'salvando…'; status.className = 'carga-status';
+      try {
+        const salvo = await dados.registrarCarga({ dia: hojeISO(), treino_id: treino.id, exercicio: it.exercicio, carga: v, reps: reps.value.trim() });
+        const i = historico.findIndex((c) => c.chave === chave && c.dia === hojeISO());
+        if (i >= 0) historico.splice(i, 1);
+        if (salvo) historico.push(salvo);
+        status.textContent = v === null ? '' : '✓ salvo'; status.className = 'carga-status ok';
+        if (ultima && v !== null) {
+          const dif = v - Number(ultima.carga);
+          if (dif > 0) { status.textContent = `✓ +${kg(dif)} 🔥`; }
+        }
+      } catch (e) { status.textContent = 'não salvou'; status.className = 'carga-status erro'; aviso(traduzirErro(e), 'erro'); }
+    }, 600);
+  };
+  entrada.addEventListener('input', salvar);
+  reps.addEventListener('input', () => { if (entrada.value.trim()) salvar(); });
+  return h('div', { class: 'carga-linha' },
+    h('label', { class: 'carga-rot' }, icone('dumbbell', 15), ' Carga de hoje'),
+    h('div', { class: 'carga-campos' }, entrada, h('span', { class: 'carga-un' }, 'kg'), reps),
+    ultima ? h('small', { class: 'carga-ult' }, `Última: ${kg(Number(ultima.carga))}${ultima.reps ? ` × ${ultima.reps}` : ''} em ${dataBR(ultima.dia)}`) : null,
+    status);
+}
+
+// ---------------------------------------------------------------------
+// TREINADORA: evolução do aluno (cargas, frequência e fotos) e relatório do ciclo
+// ---------------------------------------------------------------------
+const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return hojeISO(d); };
+const pctTxt = (p) => `${p > 0 ? '+' : ''}${String(Math.round(p * 10) / 10).replace('.', ',')}%`;
+
+async function montarEvolucao(aluno, ini, fim) {
+  const [checkins, cargas, fotos] = await Promise.all([dados.listarCheckins(aluno.id), dados.listarCargas(aluno.id).catch(() => []), dados.listarFotos(aluno.id)]);
+  const noPeriodo = (d) => d >= ini && d <= fim;
+  const ck = checkins.filter((c) => noPeriodo(c.dia));
+  const semanas = Math.max(1, (diasEntre(ini, fim) + 1) / 7);
+  // cargas por exercício
+  const porEx = new Map();
+  cargas.filter((c) => noPeriodo(c.dia)).forEach((c) => {
+    if (!porEx.has(c.chave)) porEx.set(c.chave, { nome: c.exercicio, pontos: [] });
+    const e = porEx.get(c.chave); e.nome = c.exercicio; e.pontos.push({ dia: c.dia, carga: Number(c.carga), reps: c.reps });
+  });
+  const exercicios = [...porEx.values()].map((e) => {
+    e.pontos.sort((a, b) => a.dia.localeCompare(b.dia));
+    const p0 = e.pontos[0], p1 = e.pontos[e.pontos.length - 1];
+    const dif = p1.carga - p0.carga;
+    return { ...e, primeira: p0, ultima: p1, dif, pct: p0.carga > 0 ? (dif / p0.carga) * 100 : 0, max: Math.max(...e.pontos.map((x) => x.carga)) };
+  }).sort((a, b) => b.pct - a.pct || a.nome.localeCompare(b.nome));
+  // fotos: "antes" = data mais recente até o início do período (ou a primeira dentro); "depois" = última dentro do período
+  const datas = [...new Set(fotos.map((f) => f.dia))].sort();
+  const antesDia = datas.filter((d) => d <= ini).pop() || datas.find((d) => noPeriodo(d)) || null;
+  const depoisDia = datas.filter((d) => noPeriodo(d) && d !== antesDia).pop() || null;
+  const fotosDe = (dia) => Object.fromEntries(ANGULOS.map(([k]) => [k, fotos.filter((f) => f.dia === dia && f.angulo === k).pop()]).filter(([, f]) => f));
+  const fa = antesDia ? fotosDe(antesDia) : {}, fd = depoisDia ? fotosDe(depoisDia) : {};
+  const caminhos = [...Object.values(fa), ...Object.values(fd)].map((f) => f.caminho);
+  const urls = caminhos.length ? await dados.urlsFotos(caminhos).catch(() => ({})) : {};
+  return {
+    ini, fim, checkins: ck, treinos: ck.length, porSemana: ck.length / semanas, exercicios,
+    subiram: exercicios.filter((e) => e.dif > 0).length, registros: cargas.filter((c) => noPeriodo(c.dia)).length,
+    antesDia, depoisDia, fotosAntes: fa, fotosDepois: fd, urls
+  };
+}
+
+// mini-gráfico de linha (SVG)
+function sparkline(pontos, w = 120, hgt = 34) {
+  if (pontos.length < 2) return h('span', { class: 'spark vazio' }, pontos.length === 1 ? '1 registro' : '');
+  const vs = pontos.map((p) => p.carga), mn = Math.min(...vs), mx = Math.max(...vs), dv = mx - mn || 1;
+  const xy = pontos.map((p, i) => [4 + (i * (w - 8)) / (pontos.length - 1), hgt - 4 - ((p.carga - mn) / dv) * (hgt - 8)]);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${w} ${hgt}`); svg.setAttribute('class', 'spark'); svg.setAttribute('aria-hidden', 'true');
+  const sobe = vs[vs.length - 1] > vs[0], desce = vs[vs.length - 1] < vs[0];
+  const pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('points', xy.map((p) => p.join(',')).join(' '));
+  pl.setAttribute('class', sobe ? 'sobe' : desce ? 'desce' : 'igual'); svg.append(pl);
+  const c = document.createElementNS(ns, 'circle'); const [lx, ly] = xy[xy.length - 1]; c.setAttribute('cx', lx); c.setAttribute('cy', ly); c.setAttribute('r', 3);
+  c.setAttribute('class', sobe ? 'sobe' : desce ? 'desce' : 'igual'); svg.append(c);
+  return svg;
+}
+
+function blocoCargas(ev) {
+  if (!ev.exercicios.length) return vazio('Nenhuma carga registrada neste período. O aluno registra a carga de cada exercício na tela do treino.');
+  return h('div', { class: 'evo-lista' }, ev.exercicios.map((e) => h('div', { class: 'evo-item' },
+    h('div', { class: 'evo-nome' }, h('strong', null, e.nome), h('small', { class: 'muted' }, `${e.pontos.length} registro(s)`)),
+    sparkline(e.pontos),
+    h('div', { class: 'evo-num' },
+      h('span', { class: 'evo-de' }, `${kg(e.primeira.carga)} → `, h('b', null, kg(e.ultima.carga))),
+      e.pontos.length > 1 ? h('span', { class: 'evo-pct ' + (e.dif > 0 ? 'sobe' : e.dif < 0 ? 'desce' : 'igual') },
+        e.dif === 0 ? 'manteve' : `${e.dif > 0 ? '+' : '−'}${kg(Math.abs(e.dif))} (${pctTxt(e.pct)})`) : null))));
+}
+
+function blocoFotos(ev) {
+  if (!ev.antesDia && !ev.depoisDia) return vazio('Sem fotos neste período.');
+  const linhas = ANGULOS.map(([k, rot]) => {
+    const a = ev.fotosAntes[k], d = ev.fotosDepois[k];
+    if (!a && !d) return null;
+    const q = (f, leg) => h('figure', null, f && ev.urls[f.caminho] ? h('img', { src: ev.urls[f.caminho], alt: `${rot} — ${leg}` }) : h('div', { class: 'foto-vazia' }, 'sem foto'), h('figcaption', null, leg));
+    return h('div', { class: 'comp-linha' }, h('h3', { class: 'grupo' }, rot),
+      h('div', { class: 'comp-par' }, q(a, ev.antesDia ? `Antes · ${dataBR(ev.antesDia)}` : 'Antes'), q(d, ev.depoisDia ? `Depois · ${dataBR(ev.depoisDia)}` : 'Depois')));
+  }).filter(Boolean);
+  return fotosAmpliaveis(h('div', { class: 'comparacao' }, linhas));
+}
+
+function resumoCards(ev) {
+  const melhor = ev.exercicios.find((e) => e.dif > 0);
+  return h('div', { class: 'evo-cards' },
+    h('div', { class: 'evo-card' }, h('b', null, ev.treinos), h('span', null, 'treinos feitos')),
+    h('div', { class: 'evo-card' }, h('b', null, String(Math.round(ev.porSemana * 10) / 10).replace('.', ',')), h('span', null, 'treinos por semana')),
+    h('div', { class: 'evo-card' }, h('b', null, `${ev.subiram}/${ev.exercicios.length}`), h('span', null, 'exercícios com carga maior')),
+    h('div', { class: 'evo-card' }, h('b', null, melhor ? pctTxt(melhor.pct) : '—'), h('span', null, melhor ? `maior evolução: ${melhor.nome}` : 'maior evolução')));
+}
+
+async function abaEvolucao(el, aluno) {
+  const rotinas = (await dados.listarRotinas(aluno.id).catch(() => [])).filter((r) => !r.excluida_em);
+  const hoje = hojeISO();
+  const opcoes = [
+    ...rotinas.map((r) => ({ v: 'r:' + r.id, rot: `${r.nome}${r.arquivada ? ' (arquivada)' : ''}`, ini: r.inicio || somarDias(hoje, -30), fim: (r.fim && r.fim < hoje) ? r.fim : hoje, rotina: r })),
+    { v: '30', rot: 'Últimos 30 dias', ini: somarDias(hoje, -29), fim: hoje },
+    { v: '90', rot: 'Últimos 90 dias', ini: somarDias(hoje, -89), fim: hoje },
+    { v: 'p', rot: 'Escolher datas…' }
+  ];
+  const sel = h('select', { 'aria-label': 'Período' }, opcoes.map((o) => h('option', { value: o.v }, o.rot)));
+  const atual = rotinas.find((r) => !r.arquivada);
+  sel.value = atual ? 'r:' + atual.id : '30';
+  const dIni = h('input', { type: 'date', value: somarDias(hoje, -29), max: hoje });
+  const dFim = h('input', { type: 'date', value: hoje, max: hoje });
+  const livres = h('div', { class: 'grade-campos', hidden: true }, campo('De', dIni), campo('Até', dFim));
+  const corpo = h('div', { class: 'evo-corpo' });
+  const periodo = () => {
+    const o = opcoes.find((x) => x.v === sel.value);
+    if (o.v === 'p') return { ini: dIni.value, fim: dFim.value, rotina: null };
+    return { ini: o.ini, fim: o.fim, rotina: o.rotina || null };
+  };
+  const desenhar = async () => {
+    livres.hidden = sel.value !== 'p';
+    const p = periodo();
+    if (!p.ini || !p.fim || p.fim < p.ini) return limpar(corpo, vazio('Escolha um período válido.'));
+    girando(corpo);
+    const [ev, feedbacks] = await Promise.all([montarEvolucao(aluno, p.ini, p.fim), dados.listarFeedbacks(aluno.id).catch(() => [])]);
+    let fb = feedbacks.find((f) => (p.rotina && f.rotina_id === p.rotina.id) || (!p.rotina && f.inicio === p.ini && f.fim === p.fim)) || null;
+    const texto = h('textarea', { rows: 6, placeholder: 'Ex.: Ótima evolução no agachamento! No próximo ciclo vamos aumentar o volume de posterior, incluir mais um dia de treino e ajustar a técnica do supino…' }, fb ? fb.texto : '');
+    const salvarFb = async (extra = {}) => {
+      fb = await dados.salvarFeedback({ id: fb && fb.id, aluno_id: aluno.id, rotina_id: p.rotina ? p.rotina.id : null, inicio: p.ini, fim: p.fim, texto: texto.value.trim(), enviado_em: fb && fb.enviado_em, ...extra });
+      return fb;
+    };
+    const btSalvar = h('button', { class: 'btn secundario', type: 'button', onclick: () => acao(btSalvar, async () => { await salvarFb(); aviso('Feedback salvo!'); }) }, 'Salvar');
+    const btRel = h('button', { class: 'btn', type: 'button', onclick: () => acao(btRel, async () => {
+      await salvarFb(); location.hash = `#/aluno/${aluno.id}/relatorio/${p.ini}/${p.fim}`;
+    }) }, icone('clipboard', 16), ' Ver relatório / PDF');
+    const btEmail = h('button', { class: 'btn', type: 'button', onclick: () => acao(btEmail, async () => {
+      await salvarFb({ enviado_em: new Date().toISOString() });
+      location.href = linkEmail(aluno, ev, texto.value.trim(), p.rotina);
+    }) }, icone('upload', 16), ' Enviar por e-mail');
+    limpar(corpo,
+      h('p', { class: 'muted evo-periodo' }, `${dataBR(p.ini)} a ${dataBR(p.fim)}`),
+      resumoCards(ev),
+      h('div', { class: 'cartao' }, h('h2', null, icone('dumbbell', 18), ' Evolução das cargas'), blocoCargas(ev)),
+      h('div', { class: 'cartao' }, h('h2', null, icone('compare', 18), ' Fotos do período'), blocoFotos(ev)),
+      h('div', { class: 'cartao form' },
+        h('h2', null, icone('edit', 18), ' Feedback do ciclo'),
+        h('p', { class: 'muted pequeno-texto' }, 'Escreva os pontos fortes e as melhorias para o próximo ciclo. Vai no relatório e no e-mail.'),
+        campo('Melhorias e observações', texto),
+        fb && fb.enviado_em ? h('small', { class: 'muted' }, `Último envio por e-mail: ${dataBR(fb.enviado_em.slice(0, 10))}`) : null,
+        h('div', { class: 'linha-botoes evo-botoes' }, btSalvar, btRel, btEmail)));
+  };
+  sel.addEventListener('change', desenhar); dIni.addEventListener('change', desenhar); dFim.addEventListener('change', desenhar);
+  limpar(el, h('div', { class: 'cartao form' }, campo('Ciclo / período', sel), livres), corpo);
+  desenhar();
+}
+
+function linkEmail(aluno, ev, texto, rotina) {
+  const nome = (aluno.nome_social || aluno.nome || '').split(' ')[0] || '';
+  const linhas = [];
+  linhas.push(`Oi${nome ? ', ' + nome : ''}! Tudo bem?`, '');
+  linhas.push(`Segue o feedback do seu ${rotina ? `ciclo "${rotina.nome}"` : 'período de treino'} (${dataBR(ev.ini)} a ${dataBR(ev.fim)}):`, '');
+  linhas.push(`• Treinos feitos: ${ev.treinos} (média de ${String(Math.round(ev.porSemana * 10) / 10).replace('.', ',')} por semana)`);
+  if (ev.exercicios.length) {
+    linhas.push(`• Exercícios com aumento de carga: ${ev.subiram} de ${ev.exercicios.length}`, '', 'EVOLUÇÃO DAS CARGAS');
+    ev.exercicios.filter((e) => e.pontos.length > 1).slice(0, 15).forEach((e) => {
+      linhas.push(`- ${e.nome}: ${kg(e.primeira.carga)} → ${kg(e.ultima.carga)}${e.dif !== 0 ? ` (${pctTxt(e.pct)})` : ' (manteve)'}`);
+    });
+  }
+  if (ev.antesDia && ev.depoisDia) linhas.push('', `FOTOS: comparação de ${dataBR(ev.antesDia)} com ${dataBR(ev.depoisDia)} no relatório em anexo e no app.`);
+  if (texto) linhas.push('', 'PONTOS DE MELHORIA E PRÓXIMOS PASSOS', texto);
+  linhas.push('', 'O relatório completo, com gráficos e fotos, está em anexo (PDF).', '', 'Bora pro próximo ciclo! 💪', 'Flávia Mayumi · KAISEN');
+  const assunto = `Feedback do ${rotina ? `ciclo ${rotina.nome}` : 'seu treino'} · KAISEN`;
+  return `mailto:${encodeURIComponent(aluno.email || '')}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(linhas.join('\n'))}`;
+}
+
+// Relatório para imprimir / salvar em PDF
+async function telaRelatorio(alunoId, ini, fim) {
+  const main = pagina({ titulo: 'Relatório do ciclo', voltar: `#/aluno/${alunoId}/evolucao` });
+  girando(main);
+  const [aluno, feedbacks] = await Promise.all([dados.perfil(alunoId), dados.listarFeedbacks(alunoId).catch(() => [])]);
+  if (!aluno) return limpar(main, vazio('Aluno não encontrado.'));
+  const ev = await montarEvolucao(aluno, ini, fim);
+  const fb = feedbacks.find((f) => f.inicio === ini && f.fim === fim);
+  const rotinas = await dados.listarRotinas(alunoId).catch(() => []);
+  const rot = fb && fb.rotina_id ? rotinas.find((r) => r.id === fb.rotina_id) : null;
+  const imprimir = h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icone('upload', 16), ' Salvar PDF / Imprimir');
+  const email = h('a', { class: 'btn secundario', href: linkEmail(aluno, ev, fb ? fb.texto : '', rot) }, 'Abrir e-mail');
+  limpar(main,
+    h('div', { class: 'linha-botoes nao-imprimir' }, imprimir, email),
+    h('p', { class: 'muted nao-imprimir pequeno-texto' }, 'Para mandar por e-mail: salve como PDF ("Salvar como PDF" na janela de impressão) e anexe no e-mail.'),
+    h('article', { class: 'relatorio' },
+      h('header', { class: 'rel-topo' },
+        h('img', { src: 'icons/icon-192.png?v=3', alt: '', class: 'rel-logo' }),
+        h('div', null, h('p', { class: 'rel-marca' }, 'KAISEN · Treinadora Flávia Mayumi'), h('h1', null, 'Relatório de evolução'),
+          h('p', null, h('b', null, nomeExibicao(aluno)), ` · ${rot ? `Ciclo ${rot.nome} · ` : ''}${dataBR(ini)} a ${dataBR(fim)}`))),
+      resumoCards(ev),
+      h('section', null, h('h2', null, 'Evolução das cargas'), blocoCargas(ev)),
+      h('section', { class: 'rel-fotos' }, h('h2', null, 'Fotos: antes e depois'), blocoFotos(ev)),
+      fb && fb.texto ? h('section', null, h('h2', null, 'Feedback e próximos passos'), h('p', { class: 'rel-texto' }, fb.texto)) : null,
+      h('footer', { class: 'rel-rodape' }, `Gerado em ${dataBR(hojeISO())} · flaviamayumi.com.br`)));
 }

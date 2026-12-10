@@ -278,6 +278,31 @@ function criarDemo() {
       d.rotinas = d.rotinas.filter((r) => r.id !== id);
       gravar(d);
     },
+    async listarCargas(alunoId) {
+      const d = ler(); d.cargas = d.cargas || [];
+      if (!podeVer(d, alunoId)) return [];
+      return d.cargas.filter((c) => c.aluno_id === alunoId).sort((a, b) => a.dia.localeCompare(b.dia));
+    },
+    async registrarCarga(r0) {
+      const d = ler(); d.cargas = d.cargas || [];
+      const me = d.sessao; const chave = r0.exercicio.trim().toLowerCase();
+      let c = d.cargas.find((x) => x.aluno_id === me && x.dia === r0.dia && x.chave === chave);
+      if (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga)) { d.cargas = d.cargas.filter((x) => x !== c); gravar(d); return null; }
+      if (c) Object.assign(c, { carga: r0.carga, reps: r0.reps || null, treino_id: r0.treino_id || null });
+      else d.cargas.push(c = { id: novoId(), aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, carga: r0.carga, reps: r0.reps || null, created_at: agora() });
+      gravar(d); return { ...c };
+    },
+    async listarFeedbacks(alunoId) {
+      const d = ler(); exigirTreinadora(d);
+      return (d.feedbacks || []).filter((f) => f.aluno_id === alunoId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async salvarFeedback(f) {
+      const d = ler(); exigirTreinadora(d); d.feedbacks = d.feedbacks || [];
+      let x = f.id && d.feedbacks.find((y) => y.id === f.id);
+      const campos = { inicio: f.inicio, fim: f.fim, rotina_id: f.rotina_id || null, texto: f.texto || '', enviado_em: f.enviado_em || null };
+      if (x) Object.assign(x, campos); else d.feedbacks.push(x = { id: novoId(), aluno_id: f.aluno_id, ...campos, created_at: agora() });
+      gravar(d); return { ...x };
+    },
     async listarExercicios() {
       const d = ler(); exigirTreinadora(d);
       return (d.exercicios || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
@@ -498,6 +523,26 @@ function criarSupabase() {
     },
     async marcarRotina(id, campos) { await r(sb.from('rotinas').update(campos).eq('id', id)); },
     async apagarRotina(id) { await r(sb.from('rotinas').delete().eq('id', id)); },
+    async listarCargas(alunoId) {
+      return r(sb.from('cargas').select('*').eq('aluno_id', alunoId).order('dia'));
+    },
+    async registrarCarga(r0) {
+      const me = (await sb.auth.getUser()).data.user.id;
+      const chave = r0.exercicio.trim().toLowerCase();
+      if (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga)) {
+        await r(sb.from('cargas').delete().eq('aluno_id', me).eq('dia', r0.dia).eq('chave', chave)); return null;
+      }
+      return r(sb.from('cargas').upsert({ aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, carga: r0.carga, reps: r0.reps || null },
+        { onConflict: 'aluno_id,dia,chave' }).select().single());
+    },
+    async listarFeedbacks(alunoId) {
+      return r(sb.from('feedbacks').select('*').eq('aluno_id', alunoId).order('created_at', { ascending: false }));
+    },
+    async salvarFeedback(f) {
+      const campos = { inicio: f.inicio, fim: f.fim, rotina_id: f.rotina_id || null, texto: f.texto || '', enviado_em: f.enviado_em || null };
+      if (f.id) return r(sb.from('feedbacks').update(campos).eq('id', f.id).select().single());
+      return r(sb.from('feedbacks').insert({ aluno_id: f.aluno_id, ...campos }).select().single());
+    },
     async listarExercicios() {
       return r(sb.from('exercicios').select('*').order('nome'));
     },
