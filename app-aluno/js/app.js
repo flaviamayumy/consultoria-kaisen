@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=15';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=16';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
   videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis
-} from './ui.js?v=15';
+} from './ui.js?v=16';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -1128,14 +1128,18 @@ async function abaFotos(el, aluno, souT) {
   const dia = h('input', { type: 'date', value: hojeISO(), max: hojeISO() });
   const entradas = ANGULOS.map(([k, rot]) => {
     const input = h('input', { type: 'file', accept: 'image/*', id: `foto-${k}`, class: 'arquivo-escondido' });
-    const previa = h('span', { class: 'slot-previa' }, icone('camera', 26), h('span', null, rot));
+    const vazioSlot = () => [icone('camera', 26), h('span', null, rot)];
+    const previa = h('span', { class: 'slot-previa' }, vazioSlot());
+    const tirar = h('button', { type: 'button', class: 'slot-tirar', hidden: true, 'aria-label': `Remover a foto escolhida (${rot})`, title: 'Remover esta foto',
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); input.value = ''; limpar(previa, vazioSlot()); tirar.hidden = true; } }, '✕');
     input.addEventListener('change', () => {
       const f = input.files[0];
-      if (!f) return;
+      if (!f) { limpar(previa, vazioSlot()); tirar.hidden = true; return; }
       const u = URL.createObjectURL(f);
       limpar(previa, h('img', { src: u, alt: `Prévia: ${rot}` }), h('span', null, rot));
+      tirar.hidden = false;
     });
-    return { k, input, el: h('label', { class: 'slot-foto', for: `foto-${k}` }, input, previa) };
+    return { k, input, el: h('div', { class: 'slot-caixa' }, h('label', { class: 'slot-foto', for: `foto-${k}` }, input, previa), tirar) };
   });
   const enviar = h('button', { class: 'btn largo', type: 'submit' }, icone('camera', 18), ' Enviar fotos');
   const formEnvio = h('form', { class: 'cartao form', onsubmit: (e) => {
@@ -1185,16 +1189,40 @@ async function abaFotos(el, aluno, souT) {
   }
 
   // galeria por data
-  const galeria = datas.slice().reverse().map((d) => fotosAmpliaveis(h('div', { class: 'cartao' },
-    h('h3', { class: 'grupo' }, dataBR(d)),
-    h('div', { class: 'fotos' }, fotos.filter((f) => f.dia === d).map((f) => h('figure', { class: 'foto' },
-      urls[f.caminho] ? h('img', { src: urls[f.caminho], alt: `${NOME_ANGULO[f.angulo]} em ${dataBR(d)}`, loading: 'lazy' }) : h('div', { class: 'foto-vazia' }, 'foto'),
-      h('figcaption', null, NOME_ANGULO[f.angulo] || f.angulo,
-        h('button', { class: 'btn-icone perigo mini', type: 'button', 'aria-label': `Apagar foto ${NOME_ANGULO[f.angulo]} de ${dataBR(d)}`, onclick: async (e) => {
-          const b = e.currentTarget;
-          if (!(await confirmar('Apagar esta foto? Não dá para desfazer.', 'Apagar'))) return;
-          acao(b, async () => { await dados.excluirFoto(f); aviso('Foto apagada.'); abrirAba(el, 'fotos', aluno, souT); });
-        } }, icone('trash', 16)))))))));
+  const recarregar = () => abrirAba(el, 'fotos', aluno, souT);
+  const apagarUma = async (f) => { await dados.excluirFoto(f); aviso('Foto apagada.'); recarregar(); };
+  const galeria = datas.slice().reverse().map((d) => {
+    const doDia = fotos.filter((f) => f.dia === d);
+    const fig = (f) => {
+      const rot = `${NOME_ANGULO[f.angulo] || f.angulo} em ${dataBR(d)}`;
+      const img = urls[f.caminho] ? h('img', { src: urls[f.caminho], alt: rot, loading: 'lazy' }) : null;
+      if (img) img._apagar = () => apagarUma(f);
+      return h('figure', { class: 'foto' },
+        h('div', { class: 'foto-moldura' },
+          img || h('div', { class: 'foto-vazia' }, 'foto'),
+          h('button', { class: 'foto-apagar', type: 'button', title: 'Apagar foto', 'aria-label': `Apagar foto ${rot}`, onclick: async (e) => {
+            e.stopPropagation();
+            const b = e.currentTarget;
+            if (!(await confirmar(`Apagar a foto "${rot}"? Não dá para desfazer.`, 'Apagar'))) return;
+            acao(b, () => apagarUma(f));
+          } }, icone('trash', 16))),
+        h('figcaption', null, NOME_ANGULO[f.angulo] || f.angulo));
+    };
+    const apagarDia = h('button', { class: 'btn secundario mini-btn', type: 'button', onclick: async (e) => {
+      const b = e.currentTarget;
+      const n = doDia.length;
+      if (!(await confirmar(`Apagar ${n === 1 ? 'a foto' : `as ${n} fotos`} de ${dataBR(d)}? Não dá para desfazer.`, 'Apagar tudo'))) return;
+      acao(b, async () => {
+        for (const f of doDia) await dados.excluirFoto(f);
+        aviso(n === 1 ? 'Foto apagada.' : `${n} fotos apagadas.`);
+        recarregar();
+      });
+    } }, icone('trash', 15), n_txt(doDia.length));
+    return fotosAmpliaveis(h('div', { class: 'cartao' },
+      h('div', { class: 'galeria-topo' }, h('h3', { class: 'grupo' }, dataBR(d)), apagarDia),
+      h('div', { class: 'fotos' }, doDia.map(fig))));
+  });
+  function n_txt(n) { return n === 1 ? ' Apagar' : ' Apagar todas'; }
 
   limpar(el,
     comparacao,

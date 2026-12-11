@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=15';
+import { traduzirErro } from './dados.js?v=16';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.
@@ -401,6 +401,14 @@ export function ampliarFoto(lista, i = 0) {
   const area = h('div', { class: 'zoom-area' }, img);
   const leg = h('p', { class: 'zoom-leg' });
   const cont = h('span', { class: 'zoom-cont' });
+  const btnApagar = h('button', { type: 'button', class: 'zoom-apagar', onclick: async (e) => {
+    e.stopPropagation();
+    const item = lista[i];
+    if (!item || !item.apagar) return;
+    if (!(await confirmar('Apagar esta foto? Não dá para desfazer.', 'Apagar'))) return;
+    btnApagar.disabled = true;
+    try { await item.apagar(); fechar(); } catch (err) { btnApagar.disabled = false; aviso(err.message || 'Não foi possível apagar.', 'erro'); }
+  } }, icone('trash', 16), ' Apagar foto');
   const dica = h('span', { class: 'zoom-dica' });
   const nivel = h('span', { class: 'zoom-nivel' });
   const MAX = 6;
@@ -433,6 +441,7 @@ export function ampliarFoto(lista, i = 0) {
     img.src = lista[i].src; img.alt = lista[i].legenda || 'Foto ampliada';
     leg.textContent = lista[i].legenda || '';
     cont.textContent = lista.length > 1 ? `${i + 1} / ${lista.length}` : '';
+    btnApagar.hidden = !lista[i].apagar;
   };
   const fechar = () => {
     fundo.classList.remove('aberto');
@@ -441,6 +450,7 @@ export function ampliarFoto(lista, i = 0) {
     if (anterior && anterior.focus) anterior.focus();
   };
   const tecla = (e) => {
+    if (document.querySelector('.zoom-fundo ~ .cron-fundo')) return; // confirmação aberta por cima
     if (e.key === 'Escape') { if (s > 1.01) { resetar(); } else fechar(); }
     else if (e.key === 'ArrowRight' && lista.length > 1) mostrar(i + 1);
     else if (e.key === 'ArrowLeft' && lista.length > 1) mostrar(i - 1);
@@ -514,7 +524,7 @@ export function ampliarFoto(lista, i = 0) {
     btnZoom('Diminuir zoom', 1 / 1.4, '−'), nivel, btnZoom('Aumentar zoom', 1.4, '+'), btnZoom('Tamanho original', 0, '⟲'));
   dica.textContent = matchMedia('(pointer: coarse)').matches ? 'Use dois dedos para ampliar' : 'Use a rodinha do mouse para ampliar · arraste para mover';
   const caixa = h('div', { class: 'zoom-caixa', onclick: (e) => e.stopPropagation() }, area,
-    h('div', { class: 'zoom-rodape' }, leg, cont), dica);
+    h('div', { class: 'zoom-rodape' }, leg, cont, btnApagar), dica);
   const fundo = h('div', { class: 'zoom-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Foto ampliada', onclick: fechar },
     fechar_btn, controles, seta(-1), caixa, seta(1));
   document.addEventListener('keydown', tecla);
@@ -527,7 +537,7 @@ export function ampliarFoto(lista, i = 0) {
 // Deixa todas as fotos de um bloco clicáveis; abre ampliada com as outras do mesmo bloco
 export function fotosAmpliaveis(bloco) {
   const imgs = [...bloco.querySelectorAll('img')];
-  const lista = imgs.map((im) => ({ src: im.src, legenda: im.alt }));
+  const lista = imgs.map((im) => ({ src: im.src, legenda: im.alt, apagar: im._apagar || null }));
   imgs.forEach((im, k) => {
     im.classList.add('ampliavel');
     im.tabIndex = 0;
