@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=17';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=18';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
-  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis
-} from './ui.js?v=17';
+  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis, editarFoto
+} from './ui.js?v=18';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -1127,24 +1127,36 @@ async function abaFotos(el, aluno, souT) {
   // envio
   const dia = h('input', { type: 'date', value: hojeISO(), max: hojeISO() });
   const entradas = ANGULOS.map(([k, rot]) => {
+    const x = { k, original: null, final: null };
     const input = h('input', { type: 'file', accept: 'image/*', id: `foto-${k}`, class: 'arquivo-escondido' });
     const vazioSlot = () => [icone('camera', 26), h('span', null, rot)];
     const previa = h('span', { class: 'slot-previa' }, vazioSlot());
+    const zerar = () => { input.value = ''; x.original = null; x.final = null; limpar(previa, vazioSlot()); tirar.hidden = true; ajustar.hidden = true; };
     const tirar = h('button', { type: 'button', class: 'slot-tirar', hidden: true, 'aria-label': `Remover a foto escolhida (${rot})`, title: 'Remover esta foto',
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); input.value = ''; limpar(previa, vazioSlot()); tirar.hidden = true; } }, '✕');
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); zerar(); } }, '✕');
+    const abrirEditor = async () => {
+      const r = await editarFoto(x.original, rot);
+      if (r === 'outra') { input.value = ''; input.click(); return; }
+      if (!r) { if (!x.final) zerar(); return; }
+      x.final = r.blob;
+      limpar(previa, h('img', { src: URL.createObjectURL(r.blob), alt: `Prévia: ${rot}` }), h('span', null, rot));
+      tirar.hidden = false; ajustar.hidden = false;
+    };
+    const ajustar = h('button', { type: 'button', class: 'slot-editar', hidden: true, 'aria-label': `Ajustar a foto (${rot})`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (x.original) abrirEditor(); } }, 'Ajustar');
     input.addEventListener('change', () => {
       const f = input.files[0];
-      if (!f) { limpar(previa, vazioSlot()); tirar.hidden = true; return; }
-      const u = URL.createObjectURL(f);
-      limpar(previa, h('img', { src: u, alt: `Prévia: ${rot}` }), h('span', null, rot));
-      tirar.hidden = false;
+      if (!f) return;
+      x.original = f; x.final = null;
+      abrirEditor();
     });
-    return { k, input, el: h('div', { class: 'slot-caixa' }, h('label', { class: 'slot-foto', for: `foto-${k}` }, input, previa), tirar) };
+    x.el = h('div', { class: 'slot-caixa' }, h('label', { class: 'slot-foto', for: `foto-${k}` }, input, previa), tirar, ajustar);
+    return x;
   });
   const enviar = h('button', { class: 'btn largo', type: 'submit' }, icone('camera', 18), ' Enviar fotos');
   const formEnvio = h('form', { class: 'cartao form', onsubmit: (e) => {
     e.preventDefault();
-    const lista = entradas.filter((x) => x.input.files[0]).map((x) => ({ arquivo: x.input.files[0], angulo: x.k }));
+    const lista = entradas.filter((x) => x.final).map((x) => ({ arquivo: x.final, angulo: x.k }));
     if (!lista.length) return aviso('Escolha pelo menos uma foto.', 'erro');
     if (!dia.value) return aviso('Escolha a data das fotos.', 'erro');
     acao(enviar, async () => {

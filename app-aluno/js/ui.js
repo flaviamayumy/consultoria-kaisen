@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=17';
+import { traduzirErro } from './dados.js?v=18';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.
@@ -547,4 +547,134 @@ export function fotosAmpliaveis(bloco) {
     im.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ampliarFoto(lista, k); } });
   });
   return bloco;
+}
+
+// ---------- Editor de foto (enquadrar, espelhar, girar, grade postural) ----------
+const GRADE_COLS = 12, GRADE_LINS = 16; // quadrados perfeitos em 3:4 (A–L × 1–16)
+
+function desenharGrade(ctx, W, H) {
+  const cw = W / GRADE_COLS, ch = H / GRADE_LINS;
+  const fino = Math.max(1, W / 600);
+  ctx.save();
+  // contorno escuro + linha clara para aparecer em qualquer fundo
+  for (const [cor, larg] of [['rgba(0,0,0,.35)', fino * 2.2], ['rgba(255,255,255,.55)', fino]]) {
+    ctx.strokeStyle = cor; ctx.lineWidth = larg; ctx.beginPath();
+    for (let c = 1; c < GRADE_COLS; c++) { const x = Math.round(c * cw) + .5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let l = 1; l < GRADE_LINS; l++) { const y = Math.round(l * ch) + .5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+  // linha de prumo (centro) em vermelho
+  ctx.strokeStyle = 'rgba(212,32,44,.85)'; ctx.lineWidth = fino * 1.6;
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+  // letras e números
+  const fs = Math.max(9, Math.round(cw * 0.32));
+  ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(2, fs / 4); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.fillStyle = '#fff';
+  for (let c = 0; c < GRADE_COLS; c++) { const t = String.fromCharCode(65 + c), x = (c + .5) * cw, y = fs * .9; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); }
+  for (let l = 1; l < GRADE_LINS; l++) { const t = String(l + 1), x = fs * .9, y = (l + .5) * ch; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); }
+  ctx.restore();
+}
+
+// Abre o editor. Resolve com { blob, grade } ao continuar, 'outra' para escolher outra foto, ou null ao cancelar.
+export function editarFoto(arquivo, titulo = 'Ajustar foto') {
+  return new Promise((resolver) => {
+    const url = URL.createObjectURL(arquivo);
+    const img = new Image();
+    let pronto = false;
+    let s = 1, tx = 0, ty = 0, rot = 0, esp = false; // tx/ty em fração da largura/altura do quadro
+    let grade = false;
+    try { grade = localStorage.getItem('kaisen-grade') === '1'; } catch (e) { /* sem armazenamento */ }
+
+    const canvas = h('canvas', { class: 'ed-canvas', 'aria-label': 'Prévia da foto — arraste para mover' });
+    const quadro = h('div', { class: 'ed-quadro' }, canvas);
+    const zoom = h('input', { type: 'range', min: 50, max: 400, value: 100, step: 1, class: 'ed-zoom', 'aria-label': 'Zoom' });
+    const btnGrade = h('button', { type: 'button', class: 'ed-tog', 'aria-pressed': String(grade) }, icone('menu', 18), ' Grade postural');
+
+    const desenhar = (ctx, W, H, comGrade) => {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      if (!pronto) return;
+      const girado = rot % 180 !== 0;
+      const iw = girado ? img.naturalHeight : img.naturalWidth, ih = girado ? img.naturalWidth : img.naturalHeight;
+      const base = Math.max(W / iw, H / ih);
+      ctx.save();
+      ctx.translate(W / 2 + tx * W, H / 2 + ty * H);
+      if (esp) ctx.scale(-1, 1);
+      ctx.rotate(rot * Math.PI / 180);
+      ctx.scale(base * s, base * s);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+      ctx.restore();
+      if (comGrade) desenharGrade(ctx, W, H);
+    };
+    const atualizar = () => {
+      const r = quadro.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+      if (!W || !H) return;
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      desenhar(canvas.getContext('2d'), W, H, grade);
+      zoom.value = Math.round(s * 100);
+    };
+    const setZoom = (n) => { s = Math.min(4, Math.max(0.5, n)); atualizar(); };
+
+    zoom.addEventListener('input', () => setZoom(zoom.value / 100));
+    quadro.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(s * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+    const toques = new Map(); let arr = null, pin = null;
+    quadro.addEventListener('pointerdown', (e) => {
+      quadro.setPointerCapture(e.pointerId); toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (toques.size === 2) { const [a, b] = [...toques.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), s0: s }; arr = null; }
+      else arr = { x: e.clientX, y: e.clientY, tx, ty };
+    });
+    quadro.addEventListener('pointermove', (e) => {
+      if (!toques.has(e.pointerId)) return;
+      toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pin && toques.size === 2) { const [a, b] = [...toques.values()]; setZoom(pin.s0 * Math.hypot(a.x - b.x, a.y - b.y) / pin.d); }
+      else if (arr) { const r = quadro.getBoundingClientRect(); tx = arr.tx + (e.clientX - arr.x) / r.width; ty = arr.ty + (e.clientY - arr.y) / r.height; atualizar(); }
+    });
+    const soltar = (e) => { toques.delete(e.pointerId); if (toques.size < 2) pin = null; if (!toques.size) arr = null; };
+    quadro.addEventListener('pointerup', soltar); quadro.addEventListener('pointercancel', soltar);
+
+    btnGrade.addEventListener('click', () => {
+      grade = !grade; btnGrade.setAttribute('aria-pressed', String(grade));
+      try { localStorage.setItem('kaisen-grade', grade ? '1' : '0'); } catch (e) { /* ok */ }
+      atualizar();
+    });
+    const fim = (v) => {
+      document.removeEventListener('keydown', tecla); window.removeEventListener('resize', atualizar);
+      fundo.remove(); URL.revokeObjectURL(url); resolver(v);
+    };
+    const tecla = (e) => { if (e.key === 'Escape') fim(null); };
+    const continuar = h('button', { type: 'button', class: 'btn largo', onclick: () => {
+      const c = document.createElement('canvas'); c.width = 1500; c.height = 2000;
+      desenhar(c.getContext('2d'), c.width, c.height, grade);
+      continuar.disabled = true;
+      c.toBlob((blob) => fim(blob ? { blob, grade } : null), 'image/jpeg', 0.9);
+    } }, 'Continuar');
+
+    const fundo = h('div', { class: 'ed-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo },
+      h('div', { class: 'ed-caixa' },
+        h('div', { class: 'ed-topo' }, h('strong', null, titulo),
+          h('button', { type: 'button', class: 'btn-icone', 'aria-label': 'Cancelar', onclick: () => fim(null) }, '✕')),
+        quadro,
+        h('div', { class: 'ed-linha-zoom' },
+          h('button', { type: 'button', class: 'btn-icone', 'aria-label': 'Diminuir zoom', onclick: () => setZoom(s / 1.15) }, '−'),
+          zoom,
+          h('button', { type: 'button', class: 'btn-icone', 'aria-label': 'Aumentar zoom', onclick: () => setZoom(s * 1.15) }, '+')),
+        h('div', { class: 'ed-ferr' },
+          h('button', { type: 'button', class: 'ed-tog', onclick: () => { esp = !esp; atualizar(); } }, '⇋ Espelhar'),
+          h('button', { type: 'button', class: 'ed-tog', onclick: () => { rot = (rot + 270) % 360; atualizar(); } }, '⟲ Girar'),
+          h('button', { type: 'button', class: 'ed-tog', onclick: () => { s = 1; tx = 0; ty = 0; atualizar(); } }, 'Centralizar'),
+          btnGrade),
+        h('p', { class: 'ed-dica muted' }, 'Arraste a foto para enquadrar. Use o zoom (ou dois dedos) para aproximar.'),
+        continuar,
+        h('button', { type: 'button', class: 'btn secundario largo', onclick: () => fim('outra') }, icone('camera', 16), ' Escolher outra foto')));
+
+    img.onload = () => { pronto = true; atualizar(); };
+    img.onerror = () => { fim(null); aviso('Não foi possível abrir esta imagem. Tente uma foto em JPG ou PNG.', 'erro'); };
+    img.src = url;
+    document.addEventListener('keydown', tecla);
+    window.addEventListener('resize', atualizar);
+    document.body.append(fundo);
+    requestAnimationFrame(atualizar);
+  });
 }
