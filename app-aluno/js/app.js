@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=16';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=17';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
   videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis
-} from './ui.js?v=16';
+} from './ui.js?v=17';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -32,8 +32,8 @@ const PERGUNTAS = [
   { k: 'preferencias', r: 'Exercícios que você gosta ou não gosta de fazer', t: 'area' },
   { k: 'obs', r: 'Algo mais que eu deva saber?', t: 'area' }
 ];
-const ANGULOS = [['frente', 'Frente'], ['lado', 'Lado'], ['costas', 'Costas']];
-const NOME_ANGULO = { frente: 'Frente', lado: 'Lado', costas: 'Costas', outra: 'Outra' };
+const ANGULOS = [['frente', 'Frente'], ['lado', 'Lado'], ['lado_braco', 'Lado · braço erguido'], ['costas', 'Costas'], ['costas_braco', 'Costas · braço erguido']];
+const NOME_ANGULO = { ...Object.fromEntries(ANGULOS), outra: 'Outra' };
 const ABAS = [['treinos', 'Treinos', 'dumbbell'], ['checkin', 'Check-in', 'calendar'], ['fotos', 'Fotos', 'camera'], ['anamnese', 'Anamnese', 'clipboard']];
 const ABAS_T = [...ABAS, ['evolucao', 'Evolução', 'fire']];
 
@@ -1166,7 +1166,7 @@ async function abaFotos(el, aluno, souT) {
     const depois = h('select', { 'aria-label': 'Data do depois' }, datas.map((d, i) => h('option', { value: d, selected: i === datas.length - 1 }, dataBR(d))));
     const grade = h('div', { class: 'comparacao' });
     const desenhar = () => {
-      const linhas = ['frente', 'lado', 'costas', 'outra'].map((ang) => {
+      const linhas = [...ANGULOS.map(([k]) => k), 'outra'].map((ang) => {
         const a = fotos.filter((f) => f.dia === antes.value && f.angulo === ang).pop();
         const b = fotos.filter((f) => f.dia === depois.value && f.angulo === ang).pop();
         if (!a && !b) return null;
