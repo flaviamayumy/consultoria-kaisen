@@ -145,6 +145,8 @@ function criarDemo() {
     async novaSenha() {},
 
     async meuPerfil() { const d = ler(); return d.sessao ? { ...eu(d) } : null; },
+    async salvarInscricaoPush() { throw new Error('Notificações não funcionam no modo demonstração.'); },
+    async tokenAcesso() { return ''; },
     async perfil(id) { const d = ler(); return podeVer(d, id) ? d.profiles.find((p) => p.id === id) || null : null; },
     async atualizarPerfil(id, campos) {
       const d = ler();
@@ -439,6 +441,12 @@ function criarSupabase() {
       await r(sb.from('profiles').update(ok).eq('id', id));
     },
     async listarAlunos() { return r(sb.from('profiles').select('*').eq('papel', 'aluno')); },
+    async salvarInscricaoPush(sub) {
+      const j = sub.toJSON();
+      const { data: { user } } = await sb.auth.getUser();
+      await r(sb.from('push_inscricoes').upsert({ user_id: user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
+    },
+    async tokenAcesso() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ''; },
     async resumoAlunos() {
       const [cks, ans] = await Promise.all([
         r(sb.from('checkins').select('aluno_id, dia').order('dia', { ascending: false }).limit(2000)),
@@ -602,9 +610,18 @@ function criarSupabase() {
     },
     async fazerCheckin({ dia, treino, nota }) {
       const u = await this.usuario();
-      await r(sb.from('checkins').insert({
+      const novo = await r(sb.from('checkins').insert({
         aluno_id: u.id, dia, treino_id: treino ? treino.id : null, treino_nome: treino ? treino.nome : null, nota: nota || null
-      }));
+      }).select('id').single());
+      // avisa a treinadora (notificação no celular); se falhar, o check-in continua salvo
+      try {
+        const { data } = await sb.auth.getSession();
+        fetch(String(CFG.supabaseUrl).replace(/\/$/, '') + '/functions/v1/notificar', {
+          method: 'POST', keepalive: true,
+          headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${data.session.access_token}` },
+          body: JSON.stringify({ checkin_id: novo.id })
+        }).catch(() => {});
+      } catch (e) { /* sem notificação */ }
     },
     async excluirCheckin(id) { await r(sb.from('checkins').delete().eq('id', id)); },
 

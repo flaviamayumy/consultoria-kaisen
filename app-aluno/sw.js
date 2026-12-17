@@ -1,5 +1,5 @@
 // Permite instalar o app e abrir rápido. Dados de login nunca são guardados aqui.
-const VERSAO = 'kaisen-v21';
+const VERSAO = 'kaisen-v22';
 const ARQUIVOS = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/dados.js', 'js/ui.js',
   'img/bg.jpg', 'img/dragon.jpg', 'img/enso.jpg', 'img/torii.jpg',
@@ -35,4 +35,22 @@ self.addEventListener('fetch', (e) => {
       const c = res.clone(); caches.open(VERSAO).then((cache) => cache.put(req, c)); return res;
     })));
   }
+});
+
+// ---------- notificações ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Kaisen', {
+    body: d.body || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: d.tag, data: { url: d.url || '#/' }
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const alvo = new URL('./' + (e.notification.data && e.notification.data.url || ''), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lista) => {
+    for (const c of lista) { if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(alvo).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(alvo);
+  }));
 });

@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=18';
+import { traduzirErro } from './dados.js?v=20';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.
@@ -66,6 +66,7 @@ const ICONES = {
   troca: 'M7 7h13l-4-4M17 17H4l4 4',
   video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   upload: 'M12 21V9M7 14l5-5 5 5M5 3h14',
+  sino: 'M18 16v-5a6 6 0 10-12 0v5l-2 2h16l-2-2zM10 21h4',
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5'
 };
 export function icone(nome, tam = 22) {

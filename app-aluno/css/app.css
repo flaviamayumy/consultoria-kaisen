@@ -772,3 +772,11 @@ img.ampliavel:focus-visible { outline: 2px solid var(--red); outline-offset: 2px
 /* ---------- treinadora vendo os próprios treinos ---------- */
 .abas.abas-3 { grid-template-columns: repeat(3, 1fr); }
 .faixa-modo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: rgba(212, 32, 44, .14); border-bottom: 1px solid rgba(212, 32, 44, .4); font-size: .82rem; }
+
+/* ---------- notificações ---------- */
+.notif { display: flex; flex-direction: column; gap: 8px; border-color: rgba(212, 32, 44, .45); }
+.notif .sub { margin: 0; }
+.notif-topo { display: flex; align-items: center; gap: 8px; }
+.notif-topo svg { color: var(--red); }
+.notif.notif-ok { border-color: var(--line-soft); }
+.notif .btn, .notif .mini-btn { align-self: flex-start; }

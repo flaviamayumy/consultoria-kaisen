@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=18';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=20';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
   videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis, editarFoto
-} from './ui.js?v=18';
+} from './ui.js?v=20';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -302,6 +302,65 @@ function linkPainelUsuarios() {
   return m ? `https://supabase.com/dashboard/project/${m[1]}/auth/users` : 'https://supabase.com/dashboard';
 }
 
+// ---------- notificações (treinadora) ----------
+const URL_NOTIF = () => String(CFG.supabaseUrl || '').replace(/\/$/, '') + '/functions/v1/notificar';
+function b64uParaBytes(t) { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((t.length + 3) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); }
+const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const instalado = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+async function estadoNotificacoes() {
+  if (MODO_DEMO) return 'demo';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return ehIOS() && !instalado() ? 'instalar' : 'sem-suporte';
+  if (Notification.permission === 'denied') return 'bloqueado';
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    return sub && Notification.permission === 'granted' ? 'ativo' : 'inativo';
+  } catch (e) { return 'inativo'; }
+}
+
+async function ativarNotificacoes() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Você não permitiu as notificações. Dá para liberar nos Ajustes do celular.');
+  const reg = await navigator.serviceWorker.ready;
+  const tok = await dados.tokenAcesso();
+  const { chave } = await fetch(URL_NOTIF() + '?acao=chave', { headers: { apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${tok}` } }).then((r) => r.json());
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uParaBytes(chave) });
+  await dados.salvarInscricaoPush(sub);
+}
+
+async function testarNotificacao() {
+  const tok = await dados.tokenAcesso();
+  const r = await fetch(URL_NOTIF(), { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${tok}` }, body: JSON.stringify({ acao: 'teste' }) }).then((x) => x.json());
+  if (!r.enviados) throw new Error('Não consegui enviar o teste. Tente ativar de novo.');
+}
+
+function cartaoNotificacoes() {
+  const caixa = h('div', { class: 'cartao notif' });
+  const desenhar = async () => {
+    const st = await estadoNotificacoes();
+    if (st === 'demo' || st === 'sem-suporte') { caixa.remove(); return; }
+    const titulo = h('div', { class: 'notif-topo' }, icone('sino', 20), h('strong', null, 'Notificações de treino'));
+    if (st === 'ativo') {
+      const teste = h('button', { class: 'btn secundario mini-btn', type: 'button' }, 'Enviar teste');
+      teste.addEventListener('click', () => acao(teste, async () => { await testarNotificacao(); aviso('Teste enviado! Confira a notificação.'); }));
+      limpar(caixa, titulo, h('p', { class: 'sub' }, 'Ativadas neste aparelho ✓ Você recebe um aviso quando um aluno finaliza o treino, com o comentário dele.'), teste);
+      caixa.classList.add('notif-ok');
+    } else if (st === 'instalar') {
+      limpar(caixa, titulo, h('p', { class: 'sub' }, 'No iPhone, as notificações só funcionam com o app instalado: no Safari, toque em Compartilhar → Adicionar à Tela de Início e abra pelo ícone.'));
+    } else if (st === 'bloqueado') {
+      limpar(caixa, titulo, h('p', { class: 'sub' }, 'As notificações estão bloqueadas. Libere em Ajustes → Notificações → Kaisen e abra o app de novo.'));
+    } else {
+      const ativar = h('button', { class: 'btn pequeno', type: 'button' }, icone('sino', 16), ' Ativar notificações');
+      ativar.addEventListener('click', () => acao(ativar, async () => { await ativarNotificacoes(); aviso('Notificações ativadas!'); await desenhar(); }));
+      limpar(caixa, titulo, h('p', { class: 'sub' }, 'Receba um aviso no celular quando um aluno finalizar o treino, igual ao MFit.'), ativar);
+    }
+  };
+  desenhar();
+  return caixa;
+}
+
 async function telaAlunos() {
   const main = pagina({ titulo: 'Seus alunos', nav: 'treinadora' });
   girando(main);
@@ -326,6 +385,7 @@ async function telaAlunos() {
   };
   busca.addEventListener('input', desenhar);
   limpar(main,
+    cartaoNotificacoes(),
     h('div', { class: 'cartao convite' },
       h('p', null, 'Para cadastrar um aluno, crie a conta dele no Supabase (Authentication → Users → Adicionar usuário). Ele aparece aqui na hora.'),
       MODO_DEMO ? null : h('a', { class: 'btn secundario pequeno', href: linkPainelUsuarios(), target: '_blank', rel: 'noopener' }, 'Abrir o Supabase')),
