@@ -174,6 +174,10 @@ function telaNovaSenha() {
 // ---------------------------------------------------------------------
 // Estrutura das telas internas
 // ---------------------------------------------------------------------
+const CHAVE_MODO = 'kaisen-modo-aluna';
+function modoAluna() { try { return sessionStorage.getItem(CHAVE_MODO) === '1'; } catch (e) { return false; } }
+function setModoAluna(v) { try { v ? sessionStorage.setItem(CHAVE_MODO, '1') : sessionStorage.removeItem(CHAVE_MODO); } catch (e) { /* ok */ } }
+
 function pagina({ titulo, voltar, nav = false } = {}) {
   document.body.className = 'dentro' + (nav ? ' com-abas' : '');
   const conteudo = h('main', { class: 'conteudo', id: 'conteudo' });
@@ -193,6 +197,10 @@ function pagina({ titulo, voltar, nav = false } = {}) {
     sair);
   limpar(app,
     MODO_DEMO ? h('div', { class: 'faixa-demo' }, 'Modo demonstração: os dados ficam só neste aparelho.') : null,
+    eu && eu.papel === 'treinadora' && modoAluna() && nav === true
+      ? h('div', { class: 'faixa-modo' }, h('span', null, 'Seus treinos (visão de aluna)'),
+        h('button', { type: 'button', class: 'btn secundario mini-btn', onclick: () => { setModoAluna(false); location.hash = '#/'; render(); } }, icone('back', 14), ' Área da treinadora'))
+      : null,
     topo,
     !voltar && titulo ? h('h1', { class: 'titulo-pagina' }, titulo) : null,
     conteudo,
@@ -213,8 +221,8 @@ function navAluno() {
 function navTreinadora() {
   let atual = (location.hash.slice(2).split('/')[0]) || 'alunos';
   if (atual === 'exercicio' || atual === 'videos') atual = 'exercicios';
-  const itens = [['alunos', 'Alunos', 'users'], ['exercicios', 'Exercícios', 'dumbbell']];
-  return h('nav', { class: 'abas abas-2', 'aria-label': 'Menu' },
+  const itens = [['alunos', 'Alunos', 'users'], ['exercicios', 'Exercícios', 'dumbbell'], ['eu', 'Meus treinos', 'fire']];
+  return h('nav', { class: 'abas abas-3', 'aria-label': 'Menu' },
     itens.map(([rota, rotulo, ic]) => h('a', {
       href: '#/' + rota, class: 'aba' + (atual === rota ? ' ativa' : ''), 'aria-current': atual === rota ? 'page' : false
     }, icone(ic), h('span', null, rotulo))));
@@ -249,7 +257,8 @@ async function render() {
       }
     }
 
-    if (eu.papel === 'treinadora') {
+    if (eu.papel === 'treinadora' && r0 === 'eu') { setModoAluna(true); location.replace('#/treinos'); return; }
+    if (eu.papel === 'treinadora' && !modoAluna()) {
       if (r0 === 'aluno' && r2 === 'treino') return telaEditorTreino(r1, r3, r4);
       if (r0 === 'aluno' && r2 === 'rotina' && r3) return telaRotina(r1, r3);
       if (r0 === 'aluno' && r2 === 'relatorio' && r3 && r4) return telaRelatorio(r1, r3, r4);
