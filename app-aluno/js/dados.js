@@ -356,12 +356,28 @@ function criarDemo() {
       const d = ler();
       return podeVer(d, alunoId) ? d.checkins.filter((c) => c.aluno_id === alunoId).sort((a, b) => b.dia.localeCompare(a.dia)) : [];
     },
-    async fazerCheckin({ dia, treino, nota }) {
+    async fazerCheckin({ dia, treino, nota, intensidade, inicio, fim }) {
       const d = ler();
       const me = eu(d);
       if (d.checkins.some((c) => c.aluno_id === me.id && c.dia === dia)) throw new Error('duplicate key value violates unique constraint "checkins_aluno_id_dia_key"');
-      d.checkins.push({ id: novoId(), aluno_id: me.id, dia, treino_id: treino ? treino.id : null, treino_nome: treino ? treino.nome : null, nota: nota || null, created_at: agora() });
+      d.checkins.push({ id: novoId(), aluno_id: me.id, dia, treino_id: treino ? treino.id : null, treino_nome: treino ? treino.nome : null, nota: nota || null,
+        intensidade: intensidade || null, inicio: inicio || null, fim: fim || null, resolvido_em: null, resposta: null, respondido_em: null, created_at: agora() });
       gravar(d);
+    },
+    async listarFeedbacksTreino({ resolvidos = false } = {}) {
+      const d = ler(); exigirTreinadora(d);
+      return d.checkins.filter((c) => !!c.resolvido_em === resolvidos)
+        .map((c) => ({ ...c, aluno: d.profiles.find((p) => p.id === c.aluno_id) || null }))
+        .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 200);
+    },
+    async contarFeedbacksPendentes() { const d = ler(); return d.checkins.filter((c) => !c.resolvido_em).length; },
+    async resolverCheckins(ids, resolver = true) {
+      const d = ler(); exigirTreinadora(d);
+      d.checkins.forEach((c) => { if (ids.includes(c.id)) c.resolvido_em = resolver ? agora() : null; }); gravar(d);
+    },
+    async responderCheckin(id, texto) {
+      const d = ler(); exigirTreinadora(d);
+      const c = d.checkins.find((x) => x.id === id); Object.assign(c, { resposta: texto, respondido_em: agora(), resolvido_em: agora() }); gravar(d);
     },
     async excluirCheckin(id) {
       const d = ler();
@@ -610,10 +626,11 @@ function criarSupabase() {
     async listarCheckins(alunoId) {
       return r(sb.from('checkins').select('*').eq('aluno_id', alunoId).order('dia', { ascending: false }).limit(800));
     },
-    async fazerCheckin({ dia, treino, nota }) {
+    async fazerCheckin({ dia, treino, nota, intensidade, inicio, fim }) {
       const u = await this.usuario();
       const novo = await r(sb.from('checkins').insert({
-        aluno_id: u.id, dia, treino_id: treino ? treino.id : null, treino_nome: treino ? treino.nome : null, nota: nota || null
+        aluno_id: u.id, dia, treino_id: treino ? treino.id : null, treino_nome: treino ? treino.nome : null, nota: nota || null,
+        intensidade: intensidade || null, inicio: inicio || null, fim: fim || null
       }).select('id').single());
       // avisa a treinadora (notificação no celular); se falhar, o check-in continua salvo
       try {
@@ -626,6 +643,23 @@ function criarSupabase() {
       } catch (e) { /* sem notificação */ }
     },
     async excluirCheckin(id) { await r(sb.from('checkins').delete().eq('id', id)); },
+    async listarFeedbacksTreino({ resolvidos = false } = {}) {
+      let q = sb.from('checkins').select('*, aluno:profiles(id, nome, nome_social, email)');
+      q = resolvidos ? q.not('resolvido_em', 'is', null) : q.is('resolvido_em', null);
+      return r(q.order('created_at', { ascending: false }).limit(200));
+    },
+    async contarFeedbacksPendentes() {
+      const { count, error } = await sb.from('checkins').select('id', { count: 'exact', head: true }).is('resolvido_em', null);
+      if (error) throw error; return count || 0;
+    },
+    async resolverCheckins(ids, resolver = true) {
+      if (!ids.length) return;
+      await r(sb.from('checkins').update({ resolvido_em: resolver ? new Date().toISOString() : null }).in('id', ids));
+    },
+    async responderCheckin(id, texto) {
+      const agora = new Date().toISOString();
+      await r(sb.from('checkins').update({ resposta: texto, respondido_em: agora, resolvido_em: agora }).eq('id', id));
+    },
 
     async listarFotos(alunoId) {
       return r(sb.from('fotos').select('*').eq('aluno_id', alunoId).order('dia').order('created_at'));

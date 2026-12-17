@@ -805,3 +805,39 @@ img.ampliavel:focus-visible { outline: 2px solid var(--red); outline-offset: 2px
   .serie-campos .reps-input { width: 50px; }
   .serie-reg.aquec .serie-rot { letter-spacing: .02em; font-size: .68rem; }
 }
+
+/* ---------- início da treinadora ---------- */
+.inicio-painel { display: flex; flex-direction: column; gap: 12px; margin-bottom: 6px; }
+.saudacao { margin: 0; font-family: var(--titulo, inherit); font-size: 1.35rem; font-weight: 700; letter-spacing: .02em; }
+.atalhos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.atalho { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px 12px; border-radius: 14px; background: var(--card, #161515);
+  border: 1px solid var(--line-soft); color: var(--text); text-decoration: none; font-size: .85rem; font-weight: 600; text-align: center; }
+.atalho:hover, .atalho:focus-visible { border-color: var(--red); }
+.atalho-ic { position: relative; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: rgba(212, 32, 44, .14); color: var(--red); }
+.atalho-badge { position: absolute; top: -6px; right: -10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--red); color: #fff;
+  font-size: .72rem; font-weight: 700; display: grid; place-items: center; border: 2px solid #0e0e10; }
+.atalho-sub { font-size: .68rem; font-weight: 500; color: var(--muted); margin-top: -4px; }
+.atalho-sub.alerta { color: #ff8a8f; }
+.atalho-sub:empty { display: none; }
+
+/* ---------- feedbacks ---------- */
+.fb-abas { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
+.fb-abas .chip { text-align: center; text-decoration: none; }
+.fb { display: flex; flex-direction: column; gap: 8px; }
+.fb-topo { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.fb-nome { font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--text); text-decoration: none; line-height: 1.25; }
+.fb-tag { border: 1px solid var(--red); color: #ff8a8f; border-radius: 999px; padding: 3px 10px; font-size: .74rem; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-quando { display: flex; gap: 16px; color: var(--muted); font-size: .86rem; }
+.fb-linha { margin: 0; }
+.fb-tempo { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, .05); font-size: .88rem; }
+.fb-tempo span:nth-child(even), .fb-tempo strong:last-child { text-align: right; }
+.fb-ver { align-self: center; font-weight: 700; font-size: .95rem; padding: 6px; }
+.fb-treino { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-soft); }
+.fb-ex { display: flex; flex-direction: column; gap: 2px; font-size: .86rem; }
+.fb-ex span { color: var(--muted); }
+.fb-resposta { padding: 8px 12px; border-left: 3px solid var(--red); background: rgba(212, 32, 44, .08); border-radius: 0 8px 8px 0; font-size: .88rem; }
+.fb-resposta p { margin: 4px 0 0; }
+.fb-citacao { margin: 0 0 8px; color: var(--muted); font-style: italic; }
+.ck-info { display: block; color: var(--muted); margin-top: 4px; }
+.intens { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.rotulo { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 6px; }

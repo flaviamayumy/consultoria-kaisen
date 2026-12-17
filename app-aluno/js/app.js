@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=21';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=22';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
-  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis, editarFoto
-} from './ui.js?v=21';
+  videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis, editarFoto, semAcento
+} from './ui.js?v=22';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -221,6 +221,7 @@ function navAluno() {
 function navTreinadora() {
   let atual = (location.hash.slice(2).split('/')[0]) || 'alunos';
   if (atual === 'exercicio' || atual === 'videos') atual = 'exercicios';
+  if (atual === 'feedbacks' || atual === 'notificacoes') atual = 'alunos';
   const itens = [['alunos', 'Alunos', 'users'], ['exercicios', 'Exercícios', 'dumbbell'], ['eu', 'Meus treinos', 'fire']];
   return h('nav', { class: 'abas abas-3', 'aria-label': 'Menu' },
     itens.map(([rota, rotulo, ic]) => h('a', {
@@ -265,6 +266,8 @@ async function render() {
       if (r0 === 'aluno' && r1) return telaAlunoDaTreinadora(r1, r2 || 'treinos', r3);
       if (r0 === 'exercicios' || r0 === 'videos') return telaExercicios();
       if (r0 === 'exercicio' && r1) return telaExercicio(r1);
+      if (r0 === 'feedbacks') return telaFeedbacks(r1 === 'resolvidos');
+      if (r0 === 'notificacoes') return telaNotificacoes();
       return telaAlunos();
     }
 
@@ -361,8 +364,119 @@ function cartaoNotificacoes() {
   return caixa;
 }
 
+// ---------- TREINADORA: início (saudação + atalhos), feedbacks e notificações ----------
+function saudacao() { const hr = new Date().getHours(); return hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'; }
+
+function painelInicio() {
+  const badge = h('span', { class: 'atalho-badge', hidden: true });
+  const statusNotif = h('small', { class: 'atalho-sub' }, '');
+  const caixa = h('div', { class: 'inicio-painel' },
+    h('p', { class: 'saudacao' }, `${saudacao()}, Treinadora`),
+    h('div', { class: 'atalhos' },
+      h('a', { class: 'atalho', href: '#/feedbacks' }, h('span', { class: 'atalho-ic' }, icone('chat', 26), badge), h('span', null, 'Feedbacks')),
+      h('a', { class: 'atalho', href: '#/notificacoes' }, h('span', { class: 'atalho-ic' }, icone('sino', 26)), h('span', null, 'Notificações'), statusNotif),
+      h('a', { class: 'atalho', href: '#/exercicios' }, h('span', { class: 'atalho-ic' }, icone('dumbbell', 26)), h('span', null, 'Exercícios'))));
+  dados.contarFeedbacksPendentes().then((n) => { if (n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.hidden = false; } }).catch(() => {});
+  estadoNotificacoes().then((st) => {
+    if (st === 'ativo') statusNotif.textContent = 'ativadas';
+    else if (st !== 'demo' && st !== 'sem-suporte') { statusNotif.textContent = 'ativar'; statusNotif.classList.add('alerta'); }
+  });
+  return caixa;
+}
+
+function telaNotificacoes() {
+  const main = pagina({ titulo: 'Notificações', voltar: '#/' });
+  limpar(main, cartaoNotificacoes(),
+    h('p', { class: 'sub' }, 'Você recebe um aviso no celular sempre que um aluno finaliza o treino, com o comentário que ele deixou.'));
+}
+
+const horaBR = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+const dataHoraBR = (iso) => (iso ? `${new Date(iso).toLocaleDateString('pt-BR')} ${horaBR(iso)}` : '');
+function duracaoTxt(ini, fim) {
+  if (!ini || !fim) return '';
+  const s = Math.round((new Date(fim) - new Date(ini)) / 1000);
+  if (!(s > 0) || s > 6 * 3600) return '';
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return hh ? `${hh}h ${String(mm).padStart(2, '0')}m` : `${mm}m ${String(ss).padStart(2, '0')}s`;
+}
+
+async function telaFeedbacks(resolvidos) {
+  const main = pagina({ titulo: 'Feedbacks', voltar: '#/' });
+  girando(main);
+  let lista = await dados.listarFeedbacksTreino({ resolvidos });
+  const cacheCargas = new Map();
+  const busca = h('input', { type: 'search', placeholder: 'Pesquise por aluno', 'aria-label': 'Pesquisar por aluno' });
+  const area = h('div', { class: 'lista' });
+  const recarregar = () => telaFeedbacks(resolvidos);
+
+  const cartao = (c) => {
+    const nome = c.aluno ? nomeExibicao(c.aluno) : 'Aluno';
+    const dur = duracaoTxt(c.inicio, c.fim);
+    const treinoBox = h('div', { class: 'fb-treino', hidden: true });
+    const verTreino = h('button', { type: 'button', class: 'link fb-ver' }, 'Ver treino');
+    verTreino.addEventListener('click', async () => {
+      if (!treinoBox.hidden) { treinoBox.hidden = true; verTreino.textContent = 'Ver treino'; return; }
+      verTreino.textContent = 'Carregando…';
+      try {
+        if (!cacheCargas.has(c.aluno_id)) cacheCargas.set(c.aluno_id, await dados.listarCargas(c.aluno_id).catch(() => []));
+        const doDia = cacheCargas.get(c.aluno_id).filter((x) => x.dia === c.dia);
+        limpar(treinoBox, doDia.length
+          ? doDia.map((x) => h('div', { class: 'fb-ex' }, h('strong', null, x.exercicio),
+            h('span', null, (Array.isArray(x.series) && x.series.length ? x.series : [{ carga: x.carga, reps: x.reps }])
+              .filter((sv) => sv.carga !== null && sv.carga !== undefined)
+              .map((sv) => `${kgTxt(sv.carga)} kg${sv.reps ? ` × ${sv.reps}` : ''}`).join('  ·  '))))
+          : h('p', { class: 'sub' }, 'O aluno não anotou cargas neste treino.'),
+          c.treino_id ? h('a', { class: 'link', href: `#/aluno/${c.aluno_id}/treino/${c.treino_id}` }, 'Abrir o treino completo') : null);
+        treinoBox.hidden = false; verTreino.textContent = 'Fechar treino';
+      } catch (e) { verTreino.textContent = 'Ver treino'; aviso(traduzirErro(e), 'erro'); }
+    });
+    const responder = h('button', { type: 'button', class: 'btn largo' }, c.resposta ? 'Editar resposta' : 'Responder');
+    responder.addEventListener('click', async () => {
+      const txt = h('textarea', { rows: 4, placeholder: `Escreva para ${primeiroNome(c.aluno || {}) || 'o aluno'}…` }); txt.value = c.resposta || '';
+      const ok = await formulario({ titulo: `Responder ${primeiroNome(c.aluno || {}) || ''}`.trim(), corpo: [c.nota ? h('p', { class: 'fb-citacao' }, `“${c.nota}”`) : null, campo('Sua resposta', txt)],
+        textoOk: 'Enviar', validar: () => (txt.value.trim() ? null : 'Escreva a resposta.'), salvar: () => dados.responderCheckin(c.id, txt.value.trim()) });
+      if (ok) { aviso('Resposta enviada! O aluno vê no check-in dele.'); recarregar(); }
+    });
+    const resolver = h('button', { type: 'button', class: 'btn largo secundario' }, resolvidos ? 'Voltar para pendentes' : 'Resolver');
+    resolver.addEventListener('click', () => acao(resolver, async () => { await dados.resolverCheckins([c.id], !resolvidos); lista = lista.filter((x) => x.id !== c.id); desenhar(); }));
+    return h('div', { class: 'cartao fb' },
+      h('div', { class: 'fb-topo' },
+        h('div', { class: 'avatar', 'aria-hidden': 'true' }, (nome[0] || '?').toUpperCase()),
+        h('a', { class: 'fb-nome', href: `#/aluno/${c.aluno_id}/checkin` }, nome),
+        h('span', { class: 'fb-tag' }, c.treino_nome || 'Treino livre')),
+      h('div', { class: 'fb-quando' }, h('span', null, '📅 ', dataBR(c.dia)), c.created_at ? h('span', null, '🕒 ', horaBR(c.fim || c.created_at)) : null),
+      c.intensidade ? h('p', { class: 'fb-linha' }, h('strong', null, 'Intensidade: '), c.intensidade) : null,
+      h('p', { class: 'fb-linha' }, h('strong', null, 'Feedback: '), c.nota ? c.nota : h('span', { class: 'muted' }, 'O aluno não deixou um comentário')),
+      dur ? h('div', { class: 'fb-tempo' },
+        h('span', null, 'Início:'), h('span', null, dataHoraBR(c.inicio)),
+        h('span', null, 'Fim:'), h('span', null, dataHoraBR(c.fim)),
+        h('strong', null, 'Tempo de treino:'), h('strong', null, dur)) : null,
+      c.resposta ? h('div', { class: 'fb-resposta' }, h('strong', null, 'Sua resposta'), h('p', null, c.resposta)) : null,
+      verTreino, treinoBox, responder, resolver);
+  };
+
+  const desenhar = () => {
+    const q = semAcento(busca.value.trim().toLowerCase());
+    const vis = lista.filter((c) => !q || semAcento(nomeExibicao(c.aluno || {}).toLowerCase()).includes(q));
+    limpar(area, vis.length ? vis.map(cartao) : vazio(resolvidos ? 'Nenhum feedback resolvido ainda.' : 'Tudo em dia! Nenhum treino novo para ver. 🎉'));
+    resolverTodos.hidden = resolvidos || !lista.length;
+  };
+  const resolverTodos = h('button', { type: 'button', class: 'btn largo' }, 'Resolver todos');
+  resolverTodos.addEventListener('click', async () => {
+    if (!(await confirmar(`Marcar os ${lista.length} feedbacks como resolvidos?`, 'Resolver todos'))) return;
+    acao(resolverTodos, async () => { await dados.resolverCheckins(lista.map((c) => c.id)); lista = []; desenhar(); aviso('Tudo resolvido!'); });
+  });
+  busca.addEventListener('input', desenhar);
+  limpar(main,
+    h('div', { class: 'chips fb-abas' },
+      h('a', { class: 'chip' + (!resolvidos ? ' ativo' : ''), href: '#/feedbacks' }, 'Feedbacks'),
+      h('a', { class: 'chip' + (resolvidos ? ' ativo' : ''), href: '#/feedbacks/resolvidos' }, 'Resolvidos')),
+    resolverTodos, busca, area);
+  desenhar();
+}
+
 async function telaAlunos() {
-  const main = pagina({ titulo: 'Seus alunos', nav: 'treinadora' });
+  const main = pagina({ titulo: 'Início', nav: 'treinadora' });
   girando(main);
   const [alunos, resumo] = await Promise.all([dados.listarAlunos(), dados.resumoAlunos()]);
   alunos.sort((a, b) => nomeExibicao(a).localeCompare(nomeExibicao(b)));
@@ -385,7 +499,8 @@ async function telaAlunos() {
   };
   busca.addEventListener('input', desenhar);
   limpar(main,
-    cartaoNotificacoes(),
+    painelInicio(),
+    h('h2', { class: 'secao' }, 'Seus alunos'),
     h('div', { class: 'cartao convite' },
       h('p', null, 'Para cadastrar um aluno, crie a conta dele no Supabase (Authentication → Users → Adicionar usuário). Ele aparece aqui na hora.'),
       MODO_DEMO ? null : h('a', { class: 'btn secundario pequeno', href: linkPainelUsuarios(), target: '_blank', rel: 'noopener' }, 'Abrir o Supabase')),
@@ -980,6 +1095,15 @@ async function telaEditorTreino(alunoId, treinoId, rotinaNova) {
 }
 
 // Treino na visão do aluno (execução)
+// horário em que o aluno abriu o treino (para calcular o tempo de treino)
+const INTENSIDADES = ['Leve', 'Moderada', 'Intensa', 'Muito intensa'];
+const chaveInicio = (tid) => `kaisen-inicio-${tid}-${hojeISO()}`;
+function marcarInicioTreino(tid) { try { if (!localStorage.getItem(chaveInicio(tid))) localStorage.setItem(chaveInicio(tid), new Date().toISOString()); } catch (e) { /* ok */ } }
+function lerInicioTreino(tid) {
+  try { const v = localStorage.getItem(chaveInicio(tid)); return v && Date.now() - new Date(v) < 6 * 3600 * 1000 ? v : null; } catch (e) { return null; }
+}
+function limparInicioTreino(tid) { try { localStorage.removeItem(chaveInicio(tid)); } catch (e) { /* ok */ } }
+
 async function telaTreinoDoAluno(tid) {
   const main = pagina({ titulo: 'Treino', voltar: '#/treinos' });
   girando(main);
@@ -1040,9 +1164,20 @@ async function telaTreinoDoAluno(tid) {
   });
 
   const nota = h('textarea', { rows: 2, placeholder: 'Como foi o treino? (opcional)' });
+  let intensidade = '';
+  const intens = h('div', { class: 'chips intens', role: 'radiogroup', 'aria-label': 'Intensidade do treino' },
+    INTENSIDADES.map((n) => {
+      const b = h('button', { type: 'button', class: 'chip', role: 'radio', 'aria-checked': 'false' }, n);
+      b.addEventListener('click', () => {
+        intensidade = intensidade === n ? '' : n;
+        intens.querySelectorAll('.chip').forEach((x) => { const on = x.textContent === intensidade; x.classList.toggle('ativo', on); x.setAttribute('aria-checked', String(on)); });
+      });
+      return b;
+    }));
   const concluir = h('button', { class: 'btn largo destaque', type: 'button' }, icone('check', 18), ' Concluir e fazer check-in');
   concluir.addEventListener('click', () => acao(concluir, async () => {
-    await dados.fazerCheckin({ dia: hojeISO(), treino, nota: nota.value.trim() });
+    await dados.fazerCheckin({ dia: hojeISO(), treino, nota: nota.value.trim(), intensidade: intensidade || null, inicio: lerInicioTreino(tid), fim: new Date().toISOString() });
+    limparInicioTreino(tid);
     aviso('Check-in feito! Mandou bem 💪');
     location.hash = '#/checkin';
   }));
@@ -1052,7 +1187,8 @@ async function telaTreinoDoAluno(tid) {
     progresso, cartoes,
     jaFezHoje
       ? h('div', { class: 'cartao ok-cartao' }, icone('check'), h('span', null, 'Você já fez o check-in de hoje. Bom trabalho!'))
-      : h('div', { class: 'cartao form' }, h('h2', null, 'Terminou?'), campo('Comentário para a treinadora', nota), concluir));
+      : h('div', { class: 'cartao form' }, h('h2', null, 'Terminou?'), h('label', { class: 'rotulo' }, 'Como foi a intensidade?'), intens, campo('Comentário para a treinadora', nota), concluir));
+  if (!jaFezHoje) marcarInicioTreino(tid);
   atualizar();
 }
 
@@ -1143,7 +1279,10 @@ async function abaCheckin(el, aluno, souT) {
           if (!(await confirmar(`Apagar o check-in de ${dataBR(c.dia)}?`, 'Apagar'))) return;
           acao(b, async () => { await dados.excluirCheckin(c.id); aviso('Check-in apagado.'); abrirAba(el, 'checkin', aluno, souT); });
         } }, icone('trash', 18)) : null),
-      c.nota ? h('p', { class: 'feedback' }, `“${c.nota}”`) : null);
+      (c.intensidade || duracaoTxt(c.inicio, c.fim)) ? h('small', { class: 'ck-info' },
+        [c.intensidade ? `Intensidade: ${c.intensidade}` : '', duracaoTxt(c.inicio, c.fim) ? `Tempo de treino: ${duracaoTxt(c.inicio, c.fim)}` : ''].filter(Boolean).join('  ·  ')) : null,
+      c.nota ? h('p', { class: 'feedback' }, `“${c.nota}”`) : null,
+      c.resposta ? h('div', { class: 'fb-resposta' }, h('strong', null, souT ? 'Sua resposta' : 'Resposta da treinadora'), h('p', null, c.resposta)) : null);
   }
 
   let formulario = null;
