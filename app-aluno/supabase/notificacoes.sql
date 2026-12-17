@@ -32,3 +32,9 @@ create extension if not exists pg_net with schema extensions;
 -- O aviso é disparado pelo próprio app do aluno logo após o check-in (função "notificar", com o login dele).
 drop trigger if exists checkins_notificar on public.checkins;
 drop function if exists public.notificar_checkin();
+
+-- Permissões que a função "notificar" (servidor) precisa
+grant select, update on public.checkins to service_role;
+grant select on public.profiles to service_role;
+grant select, delete on public.push_inscricoes to service_role;
+grant select, insert on public.push_config to service_role;
