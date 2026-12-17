@@ -1,5 +1,5 @@
 // Pequenas ferramentas de interface (sem bibliotecas externas).
-import { traduzirErro } from './dados.js?v=20';
+import { traduzirErro } from './dados.js?v=21';
 
 // h('div', {class:'x', onclick: fn}, 'texto', outroElemento)
 // Textos sempre viram textContent — protege contra código malicioso.

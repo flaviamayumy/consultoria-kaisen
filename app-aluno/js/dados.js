@@ -289,9 +289,10 @@ function criarDemo() {
       const d = ler(); d.cargas = d.cargas || [];
       const me = d.sessao; const chave = r0.exercicio.trim().toLowerCase();
       let c = d.cargas.find((x) => x.aluno_id === me && x.dia === r0.dia && x.chave === chave);
-      if (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga)) { d.cargas = d.cargas.filter((x) => x !== c); gravar(d); return null; }
-      if (c) Object.assign(c, { carga: r0.carga, reps: r0.reps || null, treino_id: r0.treino_id || null });
-      else d.cargas.push(c = { id: novoId(), aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, carga: r0.carga, reps: r0.reps || null, created_at: agora() });
+      const res = r0.series ? resumoSeries(r0.series) : (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga) ? null : { carga: r0.carga, reps: r0.reps || null, series: null });
+      if (!res) { d.cargas = d.cargas.filter((x) => x !== c); gravar(d); return null; }
+      if (c) Object.assign(c, { ...res, treino_id: r0.treino_id || null });
+      else d.cargas.push(c = { id: novoId(), aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, ...res, created_at: agora() });
       gravar(d); return { ...c };
     },
     async listarFeedbacks(alunoId) {
@@ -537,10 +538,11 @@ function criarSupabase() {
     async registrarCarga(r0) {
       const me = (await sb.auth.getUser()).data.user.id;
       const chave = r0.exercicio.trim().toLowerCase();
-      if (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga)) {
+      const res = r0.series ? resumoSeries(r0.series) : (r0.carga === null || r0.carga === '' || Number.isNaN(r0.carga) ? null : { carga: r0.carga, reps: r0.reps || null, series: null });
+      if (!res) {
         await r(sb.from('cargas').delete().eq('aluno_id', me).eq('dia', r0.dia).eq('chave', chave)); return null;
       }
-      return r(sb.from('cargas').upsert({ aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, carga: r0.carga, reps: r0.reps || null },
+      return r(sb.from('cargas').upsert({ aluno_id: me, dia: r0.dia, treino_id: r0.treino_id || null, exercicio: r0.exercicio.trim(), chave, ...res },
         { onConflict: 'aluno_id,dia,chave' }).select().single());
     },
     async listarFeedbacks(alunoId) {
@@ -654,6 +656,16 @@ export const dados = MODO_DEMO ? criarDemo() : criarSupabase();
 
 // Linhas de séries de um exercício (ex.: 1x20 aquecimento + 3x8-10 força).
 // Exercícios antigos, sem linhas, viram uma linha só com os campos de sempre.
+// Resume as séries anotadas: a carga principal é a maior das séries de trabalho (usada na Evolução)
+export function resumoSeries(series) {
+  const ok = (series || []).filter((x) => x && x.carga !== null && x.carga !== '' && !Number.isNaN(Number(x.carga)));
+  if (!ok.length) return null;
+  const trab = ok.filter((x) => !x.aquec);
+  const base = trab.length ? trab : ok;
+  const top = base.reduce((m, x) => (Number(x.carga) > Number(m.carga) ? x : m), base[0]);
+  return { carga: Number(top.carga), reps: top.reps || null, series: (series || []).map(({ rot, aquec, carga, reps }) => ({ rot, aquec: !!aquec, carga: carga === null || carga === '' ? null : Number(carga), reps: reps || '' })) };
+}
+
 export function blocosDe(it) {
   if (Array.isArray(it.blocos) && it.blocos.length) return it.blocos;
   return [{ tipo: '', series: it.series || '', repeticoes: it.repeticoes || '', carga: it.carga || '', descanso: it.descanso || '' }];

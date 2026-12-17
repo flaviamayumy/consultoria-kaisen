@@ -1,9 +1,9 @@
 // KAISEN · Área do aluno — login, área da treinadora e as abas do aluno.
-import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=20';
+import { dados, MODO_DEMO, hojeISO, traduzirErro, blocosDe, duplicarRotina, treinoAtual } from './dados.js?v=21';
 import {
   h, limpar, icone, aviso, confirmar, acao, campo, dataBR, videoYoutube, idYoutube, nomeExibicao, vazio,
   videoPlayer, temVideo, miniaturaVideo, ehArquivoVideo, escolherExercicio, formulario, menuPontos, autocompletar, filtrar, fotosAmpliaveis, editarFoto
-} from './ui.js?v=20';
+} from './ui.js?v=21';
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById('app');
@@ -1705,42 +1705,90 @@ async function telaExercicio(id) {
 // ---------------------------------------------------------------------
 const numero = (t) => { const n = parseFloat(String(t ?? '').replace(',', '.').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : null; };
 const kg = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')} kg`;
+// Monta as linhas de série a partir das séries do exercício (reconhecimento + séries de trabalho)
+function seriesDoItem(it) {
+  const linhas = [];
+  let k = 0;
+  blocosDe(it).filter((b) => typeof b.nota !== 'string').forEach((b) => {
+    const n = Math.min(10, Math.max(1, parseInt(String(b.series || '').replace(/\D.*$/, ''), 10) || 1));
+    const tipo = String(b.tipo || '').trim();
+    const aquec = /reconhec|aquec|prepar|ativa/i.test(tipo);
+    for (let i = 0; i < n; i++) {
+      const rot = tipo ? (n > 1 ? `${tipo} ${i + 1}` : tipo) : `Série ${++k}`;
+      linhas.push({ rot, aquec, alvo: String(b.repeticoes || '').trim() });
+    }
+  });
+  return linhas.length ? linhas : [{ rot: 'Série 1', aquec: false, alvo: '' }];
+}
+const kgTxt = (v) => (v === null || v === undefined || v === '' ? '' : String(v).replace('.', ','));
+const seriesSalvas = (c) => (c && Array.isArray(c.series) && c.series.length ? c.series : c && c.carga != null ? [{ carga: Number(c.carga), reps: c.reps || '' }] : []);
+
 function campoCarga(it, treino, historico) {
   const chave = (it.exercicio || '').trim().toLowerCase();
   const doEx = historico.filter((c) => c.chave === chave).sort((a, b) => a.dia.localeCompare(b.dia));
   const hoje = doEx.find((c) => c.dia === hojeISO());
   const ultima = doEx.filter((c) => c.dia < hojeISO()).pop();
-  const entrada = h('input', { type: 'text', inputmode: 'decimal', class: 'carga-input', placeholder: ultima ? String(ultima.carga).replace('.', ',') : '0',
-    value: hoje ? String(hoje.carga).replace('.', ',') : '', 'aria-label': `Carga usada hoje em ${it.exercicio} (kg)` });
-  const reps = h('input', { type: 'text', inputmode: 'numeric', class: 'reps-input', placeholder: 'reps', value: hoje && hoje.reps ? hoje.reps : '', 'aria-label': `Repetições feitas em ${it.exercicio}` });
+  const linhas = seriesDoItem(it);
+  // carga antiga (uma linha só) entra na primeira série de trabalho
+  const alinhar = (c) => {
+    const arr = seriesSalvas(c);
+    if (c && !(Array.isArray(c.series) && c.series.length) && arr.length) {
+      const i = Math.max(0, linhas.findIndex((l) => !l.aquec)); const o = linhas.map(() => null); o[i] = arr[0]; return o;
+    }
+    return linhas.map((_, i) => arr[i] || null);
+  };
+  const ant = alinhar(ultima), atual = alinhar(hoje);
   const status = h('span', { class: 'carga-status', 'aria-live': 'polite' });
+
+  const campos = linhas.map((l, i) => {
+    const kgIn = h('input', { type: 'text', inputmode: 'decimal', class: 'carga-input', value: kgTxt(atual[i] && atual[i].carga),
+      placeholder: ant[i] && ant[i].carga != null ? kgTxt(ant[i].carga) : '–', 'aria-label': `${l.rot}: carga em kg` });
+    const repIn = h('input', { type: 'text', inputmode: 'numeric', class: 'reps-input', value: (atual[i] && atual[i].reps) || '',
+      placeholder: l.alvo || 'reps', 'aria-label': `${l.rot}: repetições feitas` });
+    const linha = h('div', { class: 'serie-reg' + (l.aquec ? ' aquec' : '') },
+      h('span', { class: 'serie-rot' }, l.rot),
+      h('span', { class: 'serie-campos' }, kgIn, h('span', { class: 'carga-un' }, 'kg'), h('span', { class: 'serie-x' }, '×'), repIn, h('span', { class: 'carga-un' }, 'rep')),
+      ant[i] && ant[i].carga != null ? h('small', { class: 'serie-ult' }, `antes: ${kgTxt(ant[i].carga)} kg${ant[i].reps ? ` × ${ant[i].reps}` : ''}`) : null);
+    return { l, kgIn, repIn, linha };
+  });
+
   let t = null;
   const salvar = () => {
     clearTimeout(t);
     t = setTimeout(async () => {
-      const v = entrada.value.trim() === '' ? null : numero(entrada.value);
-      if (entrada.value.trim() !== '' && v === null) { status.textContent = 'número inválido'; status.className = 'carga-status erro'; return; }
+      const series = [];
+      for (const c of campos) {
+        const txt = c.kgIn.value.trim();
+        const v = txt === '' ? null : numero(txt);
+        if (txt !== '' && v === null) { status.textContent = `${c.l.rot}: número inválido`; status.className = 'carga-status erro'; return; }
+        series.push({ rot: c.l.rot, aquec: c.l.aquec, carga: v, reps: c.repIn.value.trim() });
+      }
       status.textContent = 'salvando…'; status.className = 'carga-status';
       try {
-        const salvo = await dados.registrarCarga({ dia: hojeISO(), treino_id: treino.id, exercicio: it.exercicio, carga: v, reps: reps.value.trim() });
+        const salvo = await dados.registrarCarga({ dia: hojeISO(), treino_id: treino.id, exercicio: it.exercicio, series });
         const i = historico.findIndex((c) => c.chave === chave && c.dia === hojeISO());
         if (i >= 0) historico.splice(i, 1);
         if (salvo) historico.push(salvo);
-        status.textContent = v === null ? '' : '✓ salvo'; status.className = 'carga-status ok';
-        if (ultima && v !== null) {
-          const dif = v - Number(ultima.carga);
-          if (dif > 0) { status.textContent = `✓ +${kg(dif)} 🔥`; }
-        }
+        if (!salvo) { status.textContent = ''; return; }
+        status.textContent = '✓ salvo'; status.className = 'carga-status ok';
+        if (ultima && ultima.carga != null && Number(salvo.carga) - Number(ultima.carga) > 0) status.textContent = `✓ salvo · maior carga +${kg(Number(salvo.carga) - Number(ultima.carga))} 🔥`;
       } catch (e) { status.textContent = 'não salvou'; status.className = 'carga-status erro'; aviso(traduzirErro(e), 'erro'); }
-    }, 600);
+    }, 700);
   };
-  entrada.addEventListener('input', salvar);
-  reps.addEventListener('input', () => { if (entrada.value.trim()) salvar(); });
-  return h('div', { class: 'carga-linha' },
-    h('label', { class: 'carga-rot' }, icone('dumbbell', 15), ' Carga de hoje'),
-    h('div', { class: 'carga-campos' }, entrada, h('span', { class: 'carga-un' }, 'kg'), reps),
-    ultima ? h('small', { class: 'carga-ult' }, `Última: ${kg(Number(ultima.carga))}${ultima.reps ? ` × ${ultima.reps}` : ''} em ${dataBR(ultima.dia)}`) : null,
-    status);
+  campos.forEach((c, i) => {
+    c.kgIn.addEventListener('input', () => {
+      // facilita: a próxima série vazia mostra a carga que acabou de ser digitada
+      const prox = campos[i + 1];
+      if (prox && !prox.kgIn.value && !(ant[i + 1] && ant[i + 1].carga != null)) prox.kgIn.placeholder = c.kgIn.value || '–';
+      salvar();
+    });
+    c.repIn.addEventListener('input', salvar);
+  });
+
+  return h('div', { class: 'carga-linha carga-series' },
+    h('div', { class: 'carga-topo' }, h('span', { class: 'carga-rot' }, icone('dumbbell', 15), ' Cargas de hoje'), status),
+    ultima ? h('small', { class: 'carga-ult' }, `Números em cinza = o que você fez em ${dataBR(ultima.dia)}`) : null,
+    h('div', { class: 'series-reg' }, campos.map((c) => c.linha)));
 }
 
 // ---------------------------------------------------------------------
