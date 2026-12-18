@@ -38,3 +38,6 @@ grant select, update on public.checkins to service_role;
 grant select on public.profiles to service_role;
 grant select, delete on public.push_inscricoes to service_role;
 grant select, insert on public.push_config to service_role;
+
+-- cada usuário grava a inscrição do próprio celular (RLS limita ao próprio registro)
+grant select, insert, update, delete on public.push_inscricoes to authenticated;
